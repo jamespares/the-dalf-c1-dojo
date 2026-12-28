@@ -10,8 +10,39 @@ landing.get('/', (c) => {
       <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>The DALF Dojo — DALF C1 Past Papers, Marking & Error Tracking</title>
-        <meta name="description" content="Generate DALF C1 past papers on any topic, get marked against the official DALF mark scheme, and track your error patterns over time. Free AI-powered French exam prep." />
+        <title>DALF C1 Practice with AI Feedback | The DALF Dojo</title>
+        <meta name="description" content="Practise DALF C1 with original exam-style mocks, criterion-based AI feedback and a transparent readiness index—not an unvalidated pass probability." />
+        <link rel="canonical" href="https://thedalfdojo.com/" />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="The DALF Dojo" />
+        <meta property="og:title" content="DALF C1 Practice with AI Feedback | The DALF Dojo" />
+        <meta property="og:description" content="Original DALF C1 mock papers, criterion-based feedback and a transparent practice-readiness index with its limitations explained." />
+        <meta property="og:url" content="https://thedalfdojo.com/" />
+        <meta property="og:image" content="https://thedalfdojo.com/logo.png" />
+        <meta property="og:image:alt" content="The DALF Dojo" />
+        <meta name="twitter:card" content="summary" />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': 'WebSite',
+              '@id': 'https://thedalfdojo.com/#website',
+              url: 'https://thedalfdojo.com/',
+              name: 'The DALF Dojo',
+              description: 'Independent DALF C1 exam-style practice with criterion-based feedback.',
+              inLanguage: 'en',
+            },
+            {
+              '@type': 'SoftwareApplication',
+              name: 'The DALF Dojo',
+              url: 'https://thedalfdojo.com/',
+              applicationCategory: 'EducationalApplication',
+              operatingSystem: 'Web',
+              description: 'Original DALF C1 mocks, AI-generated practice feedback and transparent readiness tracking.',
+              author: { '@type': 'Person', name: 'James Pares' },
+            },
+          ],
+        }) }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" />
         <link rel="icon" type="image/png" href="/logo.png" />
@@ -28,6 +59,7 @@ landing.get('/', (c) => {
             </a>
 
             <div class="nav-actions">
+              <a href="/methodology" class="nav-link">Methodology</a>
               <a href="/login" class="nav-link">Sign In</a>
               <a href="/register" class="nav-cta-pill">Get Started →</a>
             </div>
@@ -50,17 +82,17 @@ landing.get('/', (c) => {
             </div>
 
             <h1 class="hero-title">
-              The fastest way to master the<br />
+              Structured practice for the<br />
               <span class="highlight">DALF C1</span>
             </h1>
 
             <p class="hero-subtitle">
-              Free curated past papers for listening, reading, and writing — plus optional oral practice. Get marked against the official France Education International rubric. Track scores and build an evidence-based pass readiness rating.
+              Original exam-style mock papers for listening, reading and writing — plus optional transcript-based oral rehearsal. Get criterion-based feedback and track a transparent practice-readiness index, not a predicted pass probability.
             </p>
 
             <div class="hero-form-card">
               <form action="/register" method="get">
-                <label class="form-label">Create a free account to start drilling</label>
+                <label class="form-label">Create a free beta account to start practising</label>
                 <div class="form-input-row">
                   <select name="theme" id="topic-select" required>
                     <option value="" disabled selected>Select a topic...</option>
@@ -75,7 +107,7 @@ landing.get('/', (c) => {
                   </select>
                   <button type="submit" class="form-submit-btn">Start Practicing →</button>
                 </div>
-                <p class="form-microcopy">Free forever — curated papers, AI marking, and pass readiness tracking. No subscription.</p>
+                <p class="form-microcopy">Free during the current beta — original mocks, AI feedback and practice-readiness tracking. No payment details.</p>
               </form>
             </div>
           </div>
@@ -99,18 +131,18 @@ landing.get('/', (c) => {
               </div>
               <div class="stat-item reveal">
                 <span class="stat-number">/100</span>
-                <span class="stat-label">Scored to official scale</span>
-                <span class="stat-detail">25 pts per section</span>
+                <span class="stat-label">Practice total scale</span>
+                <span class="stat-detail">CO · CE · PE; oral excluded</span>
               </div>
               <div class="stat-item reveal">
-                <span class="stat-number">Free</span>
-                <span class="stat-label">No subscription required</span>
-                <span class="stat-detail">Curated past papers</span>
+                <span class="stat-number">Beta</span>
+                <span class="stat-label">Current access: free</span>
+                <span class="stat-detail">Original exam-style mocks</span>
               </div>
               <div class="stat-item reveal">
                 <span class="stat-number">6</span>
                 <span class="stat-label">Attempts per section</span>
-                <span class="stat-detail">Drive pass readiness</span>
+                <span class="stat-detail">Rolling evidence window</span>
               </div>
             </div>
           </div>
@@ -120,8 +152,7 @@ landing.get('/', (c) => {
         <section class="credibility-section">
           <div class="section-inner">
             <div class="credibility-row reveal">
-              <img src="/dalf-logo.png" alt="France Éducation International — DALF Official Logo" class="dalf-logo" />
-              <p class="credibility-text">Aligned with the official France Éducation International DALF C1 framework</p>
+              <p class="credibility-text">Independent practice informed by <a href="https://www.france-education-international.fr/article/dalf-c1" target="_blank" rel="noopener noreferrer">France Éducation international’s published format and criteria</a>. Not affiliated with or endorsed by FEI.</p>
             </div>
           </div>
         </section>
@@ -130,18 +161,9 @@ landing.get('/', (c) => {
         <section class="social-proof-section">
           <div class="section-inner">
             <div class="social-proof-content reveal">
-              <p class="social-proof-headline">Join students preparing for the DALF C1</p>
-              <div class="social-proof-avatars">
-                <span class="avatar">FR</span>
-                <span class="avatar">CA</span>
-                <span class="avatar">BE</span>
-                <span class="avatar">CH</span>
-                <span class="avatar">UK</span>
-                <span class="avatar">US</span>
-                <span class="avatar">DE</span>
-                <span class="avatar">+</span>
-              </div>
-              <p class="social-proof-sub">From Paris to Montréal to Geneva — practice with past papers that mirror the real exam.</p>
+              <p class="social-proof-headline">Transparent scores, with their limitations explained</p>
+              <p class="social-proof-sub">See exactly how marking works, what the readiness formula measures, and why it is not a pass probability.</p>
+              <p><a href="/methodology" style="color:inherit; font-weight:600;">Read the marking and readiness methodology →</a></p>
             </div>
           </div>
         </section>
@@ -155,18 +177,18 @@ landing.get('/', (c) => {
             <div class="steps-grid">
               <div class="step-card reveal">
                 <div class="step-number step-blue">1</div>
-                <h3>Drill curated past papers</h3>
+                <h3>Practise original exam-style mocks</h3>
                 <p>Choose a free mock paper and practise listening, reading, and writing under exam conditions. Optional oral practice lets you record an exposé and spoken answers to on-screen examiner questions — self-study, not a live examiner.</p>
               </div>
               <div class="step-card reveal">
                 <div class="step-number step-dark">2</div>
-                <h3>Get marked by the official rubric</h3>
-                <p>Every response is evaluated using France Education International's grading grids: coherence, lexical range, morphosyntax, register, and argumentation. Scores follow the /25-per-section scale with the 5/25 eliminatory threshold.</p>
+                <h3>Get criterion-based feedback</h3>
+                <p>Objective answers are checked against answer keys. AI assesses subjective responses using criteria informed by public FEI materials. This is practice feedback, not official examiner marking.</p>
               </div>
               <div class="step-card reveal">
                 <div class="step-number step-red">3</div>
-                <h3>Build pass readiness with data</h3>
-                <p>Track averages across your last 6 attempts per section. Watch your pass readiness climb as weak spots improve — evidence-based preparation through repeated past-paper drilling.</p>
+                <h3>Track readiness with clear limits</h3>
+                <p>Use up to six recent completed listening, reading and writing attempts per section. Sparse evidence reduces the index and any recent eliminatory result caps it. Oral rehearsal is excluded.</p>
               </div>
             </div>
           </div>
@@ -176,7 +198,7 @@ landing.get('/', (c) => {
         <section class="demo-section" id="demo">
           <div class="section-inner">
             <p class="section-eyebrow">Aperçu</p>
-            <h2 class="section-title">Past papers that mirror the real DALF C1</h2>
+            <h2 class="section-title">Original mocks built around the DALF C1 format</h2>
 
             <div class="demo-grid">
               <div class="demo-card reveal">
@@ -184,7 +206,7 @@ landing.get('/', (c) => {
                 <div class="demo-card-body">
                   <span class="demo-card-label label-blue">Listening</span>
                   <h3>Listening Comprehension</h3>
-                  <p>Two AI-generated audio documents per paper — a ~6-minute long interview heard twice and short radio extracts heard once — with MCQ, true/false, and open-ended questions worth up to 25 points.</p>
+                  <p>One long audio document heard twice and two short extracts heard once — with MCQ, true/false, and open-ended questions worth up to 25 points.</p>
                 </div>
               </div>
 
@@ -206,16 +228,25 @@ landing.get('/', (c) => {
                 <div class="demo-card-body">
                   <span class="demo-card-label label-red">Reading</span>
                   <h3>Reading Comprehension</h3>
-                  <p>1,500–2,000 word texts at C1 register. Practice global thesis identification, implicit meaning analysis, and precise reformulation with accurate AI grading.</p>
+                  <p>1,500–2,000 word texts at C1 register. Practice global thesis identification, implicit meaning analysis, and precise reformulation with AI-generated feedback whose limitations are explicit.</p>
                 </div>
               </div>
 
               <div class="demo-card reveal">
-                <img src="/static/screenshots/demo-writing.png" alt="Written Production Exercise" class="demo-card-img" />
+                <div style="background:#f9fafb; padding:1rem; border-bottom:1px solid var(--border); overflow:hidden; position:relative; height:210px;">
+                  <div style="background:white; border:1px solid var(--border); border-radius:8px; padding:0.85rem; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+                    <h4 style="font-size:0.8rem; margin-bottom:0.35rem; color:var(--text);">Part 1 — Synthèse (200–240 words)</h4>
+                    <p style="color:var(--text-muted); font-size:0.62rem; line-height:1.45; margin-bottom:0.55rem;">Rédigez une synthèse objective à partir du dossier. Reformulez les idées sans exprimer d’opinion personnelle.</p>
+                    <div style="height:34px; border:1px solid var(--border); border-radius:5px; margin-bottom:0.7rem;"></div>
+                    <h4 style="font-size:0.8rem; margin-bottom:0.35rem; color:var(--text);">Part 2 — Essai argumenté (250+ words)</h4>
+                    <p style="color:var(--text-muted); font-size:0.62rem; line-height:1.45;">Prenez position et développez votre point de vue à partir des documents et de la problématique.</p>
+                  </div>
+                  <div style="position:absolute; bottom:0; left:0; right:0; height:42px; background:linear-gradient(to bottom, rgba(249,250,251,0), #f9fafb); border-bottom:1px solid var(--border);"></div>
+                </div>
                 <div class="demo-card-body">
                   <span class="demo-card-label label-blue">Writing</span>
                   <h3>Written Production</h3>
-                  <p>Synthèse (220–240 words, 12.5 pts) and essai argumenté (250+ words, 12.5 pts). Marked on 6 criteria: length compliance, objectivity, task realisation, coherence, lexique, and morphosyntaxe.</p>
+                  <p>Synthèse (200–240 words, 12.5 pts) and essai argumenté (250+ words, 12.5 pts). Marked on 6 criteria: length compliance, objectivity, task realisation, coherence, lexique, and morphosyntaxe.</p>
                 </div>
               </div>
 
@@ -224,7 +255,7 @@ landing.get('/', (c) => {
                 <div class="demo-card-body">
                   <span class="demo-card-label label-red">Oral practice</span>
                   <h3>Oral Practice</h3>
-                  <p>Record your 10-minute exposé and 20-minute discussion simulation. AI feedback maps to the 5-criterion oral grid: task (exposé), task (entretien), lexique, morphosyntaxe, and phonological mastery.</p>
+                  <p>Record an exposé and answers to on-screen examiner questions. Transcript-based feedback covers four criteria worth /20 in total; pronunciation, prosody and live interaction are not assessed.</p>
                 </div>
               </div>
             </div>
@@ -242,7 +273,7 @@ landing.get('/', (c) => {
         <section class="features-section" id="features">
           <div class="section-inner">
             <p class="section-eyebrow">Ce qui est inclus</p>
-            <h2 class="section-title">Built around the official France Education International framework</h2>
+            <h2 class="section-title">Built around FEI’s published exam format and criteria</h2>
 
             <div class="features-grid">
               <div class="feature-card reveal">
@@ -265,31 +296,31 @@ landing.get('/', (c) => {
                 <div class="feature-icon icon-blue"><PenTool size={28} /></div>
                 <div class="feature-text">
                   <h3>Writing · /25</h3>
-                  <p>Synthèse and essai argumenté graded on official criteria: length, objectivity, task, coherence, lexique, morphosyntaxe, and sociolinguistic register.</p>
+                  <p>Synthèse and essai argumenté assessed using criteria informed by public FEI materials: task, coherence, lexique, morphosyntaxe, objectivity and sociolinguistic register as applicable.</p>
                 </div>
               </div>
 
               <div class="feature-card reveal">
                 <div class="feature-icon icon-red"><Mic size={28} /></div>
                 <div class="feature-text">
-                  <h3>Oral practice · /25</h3>
-                  <p>Record an exposé and spoken answers to on-screen examiner questions. Transcription + AI marking against DALF oral criteria — self-study rehearsal, not a live examiner session.</p>
+                  <h3>Oral rehearsal · /20</h3>
+                  <p>Record an exposé and spoken answers to on-screen examiner questions. Transcription + AI feedback on four text-observable criteria — no pronunciation, prosody or official oral score.</p>
                 </div>
               </div>
 
               <div class="feature-card reveal">
                 <div class="feature-icon icon-blue"><BarChart3 size={28} /></div>
                 <div class="feature-text">
-                  <h3>Pass readiness &amp; error tracking</h3>
-                  <p>Every submission is logged. Track section averages over your last 6 attempts and watch an evidence-based pass readiness rating climb as weak spots improve.</p>
+                  <h3>Practice readiness &amp; error tracking</h3>
+                  <p>Track recent listening, reading and writing results with a transparent index. Evidence coverage and recent eliminatory scores matter; oral rehearsal is reported separately.</p>
                 </div>
               </div>
 
               <div class="feature-card reveal">
                 <div class="feature-icon icon-red"><Landmark size={28} /></div>
                 <div class="feature-text">
-                  <h3>Post-2020 Unified Format</h3>
-                  <p>All papers follow the current DALF C1 structure — no domain specialisation. Pass threshold: 50/100 with a minimum 5/25 per section (eliminatory).</p>
+                  <h3>Official pass rule, clearly separated</h3>
+                  <p>The official exam has four /25 sections and requires 50/100 with at least 5/25 in each. App feedback is unofficial; its oral rehearsal uses a separate /20 scale.</p>
                 </div>
               </div>
             </div>
@@ -300,20 +331,20 @@ landing.get('/', (c) => {
         <section class="features-section" id="pricing">
           <div class="section-inner">
             <p class="section-eyebrow">Access</p>
-            <h2 class="section-title">Completely free</h2>
+            <h2 class="section-title">Free during the current beta</h2>
             <div class="pricing-card reveal">
               <div class="pricing-price-col">
                 <div class="pricing-price">£0</div>
-                <div class="pricing-period">forever</div>
-                <p class="pricing-desc">Full access to DALF C1 practice materials</p>
+                <div class="pricing-period">current beta</div>
+                <p class="pricing-desc">Full access to current DALF C1 practice materials</p>
               </div>
               <div class="pricing-details-col">
                 <ul class="pricing-features">
-                  <li>Curated past papers (listening, reading, writing)</li>
-                  <li>Optional oral practice with speech-to-text marking</li>
-                  <li>AI marking against official rubric</li>
-                  <li>Score tracking &amp; pass readiness rating</li>
-                  <li>No subscription, no attempt caps</li>
+                  <li>Original mock papers (listening, reading, writing)</li>
+                  <li>Optional oral rehearsal with speech-to-text feedback</li>
+                  <li>Criterion-based AI practice feedback</li>
+                  <li>Score tracking &amp; transparent readiness index</li>
+                  <li>No payment details or subscription during beta</li>
                 </ul>
                 <a href="/register" class="cta-btn pricing-cta">Start Practicing Now →</a>
               </div>
@@ -329,27 +360,27 @@ landing.get('/', (c) => {
             <div class="faq-grid">
               <div class="faq-item reveal">
                 <h3>How much does it cost?</h3>
-                <p>Nothing — The DALF Dojo is free. Create an account to save attempts, track scores, and build your pass readiness rating from past-paper drilling.</p>
+                <p>Nothing during the current beta. Create an account to save attempts, track scores and build a practice-readiness index from original mock-paper results.</p>
               </div>
               <div class="faq-item reveal">
                 <h3>How accurate is the AI marking?</h3>
-                <p>Our marking engine is built on the France Education International grading grids used by real DALF examiners. It evaluates the same criteria — coherence, lexical range, morphosyntax, register, argumentation — and applies the /25-per-section scale with the 5/25 eliminatory threshold.</p>
+                <p>There is no validated examiner-agreement percentage yet. Objective answers are checked against answer keys; AI assesses subjective responses using public criteria. Feedback can differ from authorised examiner judgements, so use it to guide practice rather than treat it as an official result.</p>
               </div>
               <div class="faq-item reveal">
                 <h3>Is there a speaking test?</h3>
-                <p>There is optional oral practice: record an exposé and spoken answers to on-screen examiner questions. Audio is transcribed and marked against DALF oral criteria. This is self-study rehearsal — not a live examiner session.</p>
+                <p>There is optional oral rehearsal: record an exposé and spoken answers to on-screen examiner questions. Audio is transcribed for four text-observable criteria and a /20 rehearsal total. Pronunciation, prosody and live interaction are not assessed.</p>
               </div>
               <div class="faq-item reveal">
                 <h3>Can I track my progress over time?</h3>
-                <p>Yes. Every marked attempt is logged. Your dashboard shows section averages and a pass readiness percentage based on your last 6 attempts per section — an evidence-based signal, not a legal guarantee of passing.</p>
+                <p>Yes. Completed attempts are logged. Your dashboard shows recent listening, reading and writing averages and a practice-readiness index based on up to six attempts per section. It is not a calibrated pass probability.</p>
               </div>
               <div class="faq-item reveal">
                 <h3>Do I need to create an account?</h3>
-                <p>Yes — an account lets us save your attempts, track error patterns, and build your learner profile. Signing up takes about 30 seconds. No payment is required.</p>
+                <p>Yes — an account lets us save your attempts, track error patterns and build your learner profile. Signing up takes about 30 seconds. No payment is required during the current beta.</p>
               </div>
               <div class="faq-item reveal">
                 <h3>What exam format do the papers follow?</h3>
-                <p>The post-2020 unified format — no domain specialisation. Papers cover listening, reading, writing, and optional oral practice, aligned with official timing and scoring.</p>
+                <p>Original papers follow the post-2020 unified format — no domain specialisation. Listening, reading and writing use /25 practice totals. Optional oral rehearsal is reported separately on a transparent /20 text-based scale.</p>
               </div>
             </div>
           </div>
@@ -363,10 +394,10 @@ landing.get('/', (c) => {
             </div>
             <h2 class="cta-title">Start your first paper now.</h2>
             <p class="cta-text">
-              Free access to curated DALF C1 past papers for listening, reading, and writing — plus optional oral practice. Submit answers, get criterion-level feedback, and build an evidence-based pass readiness rating.
+              Free beta access to original DALF C1 mock papers for listening, reading and writing — plus optional oral rehearsal. Submit answers, get criterion-level feedback and build a transparent practice-readiness index.
             </p>
             <a href="/register" class="cta-btn">Start Practicing Now →</a>
-            <p class="cta-microcopy">Free forever. No subscription. Sign up and start drilling.</p>
+            <p class="cta-microcopy">Free during the current beta. No payment details. Sign up and start practising.</p>
           </div>
         </section>
 
@@ -382,6 +413,8 @@ landing.get('/', (c) => {
           <div style="display:flex; flex-direction:column; align-items:center; gap:1.5rem;">
             {/* Legal */}
             <div style="display:flex; align-items:center; gap:1rem; font-size:0.9rem; color:var(--text-muted);">
+              <a href="/methodology" style="color:inherit; text-decoration:none; transition:color 0.2s;" onmouseover="this.style.color='var(--fr-blue)'" onmouseout="this.style.color='var(--text-muted)'">Methodology</a>
+              <span>·</span>
               <a href="/terms" style="color:inherit; text-decoration:none; transition:color 0.2s;" onmouseover="this.style.color='var(--fr-blue)'" onmouseout="this.style.color='var(--text-muted)'">Terms</a>
               <span>·</span>
               <a href="/privacy" style="color:inherit; text-decoration:none; transition:color 0.2s;" onmouseover="this.style.color='var(--fr-blue)'" onmouseout="this.style.color='var(--text-muted)'">Privacy</a>
