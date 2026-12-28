@@ -26,7 +26,10 @@ speaking.get('/exams/:id/speaking', authMiddleware(), async (c) => {
     ? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0]
     : undefined;
 
-  if (!attempt || attempt.userId !== user.id) {
+  if (attemptId && (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PO')) {
+    return c.notFound();
+  }
+  if (!attempt) {
     const [newAttempt] = await db
       .insert(attempts)
       .values({ userId: user.id, examId, section: 'PO', status: 'in_progress' })
@@ -57,6 +60,12 @@ speaking.get('/exams/:id/speaking', authMiddleware(), async (c) => {
           Self-study rehearsal: prepare an exposé, then record spoken answers to on-screen examiner questions.
           This is <strong>not</strong> a live examiner session.
         </p>
+
+        {c.req.query('error') === 'recordings' && (
+          <div class="alert alert-danger">
+            Your exposé and every examiner answer must be recorded before this attempt can be marked.
+          </div>
+        )}
 
         <div class="card">
           <h2>Dossier</h2>
@@ -180,9 +189,11 @@ speaking.get('/exams/:id/speaking', authMiddleware(), async (c) => {
                     mediaRecorder.onstop = async () => {
                       clearInterval(timerInterval);
                       stream.getTracks().forEach(t => t.stop());
-                      const blob = new Blob(chunks, { type: 'audio/webm' });
+                      const mimeType = mediaRecorder.mimeType || 'audio/webm';
+                      const blob = new Blob(chunks, { type: mimeType });
+                      const extension = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
                       const formData = new FormData();
-                      formData.append('audio', new File([blob], 'recording.webm', { type: 'audio/webm' }));
+                      formData.append('audio', new File([blob], 'recording.' + extension, { type: mimeType }));
                       status.textContent = 'Uploading...';
                       btn.disabled = true;
                       try {
@@ -234,22 +245,31 @@ speaking.post('/exams/:id/speaking/upload', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) {
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PO') {
     return c.text('Forbidden', 403);
   }
-
-  // Only allow known speaking question ids
-  if (qid !== 'speaking' && !/^speaking-q\d+$/.test(qid)) {
-    return c.text('Invalid question id', 400);
+  if (attempt.status !== 'in_progress' && attempt.status !== 'marking_failed') {
+    return c.text('This attempt is not editable', 409);
   }
+
+  const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+  if (!exam) return c.notFound();
+  const examinerQuestions: string[] = (exam.generatedContent as any).speaking?.examinerQuestions || [];
+  const allowedQids = new Set(['speaking', ...examinerQuestions.map((_, i) => `speaking-q${i}`)]);
+  if (!allowedQids.has(qid)) return c.text('Invalid question id', 400);
 
   const body = await c.req.parseBody({ all: true });
   const file = body.audio as File;
-  if (!file) return c.text('No audio file', 400);
+  if (!file || typeof file.arrayBuffer !== 'function') return c.text('No audio file', 400);
+  if (file.size <= 0) return c.text('Audio file is empty', 400);
+  if (file.size > 25 * 1024 * 1024) return c.text('Audio file exceeds the 25 MB limit', 413);
+  const contentType = (file.type || '').toLowerCase();
+  if (!contentType.startsWith('audio/')) return c.text('Unsupported audio type', 415);
 
   const buffer = await file.arrayBuffer();
-  const key = userAudioKey(user.id, attemptId, `${qid}.webm`);
-  await uploadAudio(c, key, buffer, 'audio/webm');
+  const extension = contentType.includes('mp4') ? 'm4a' : contentType.includes('ogg') ? 'ogg' : 'webm';
+  const key = userAudioKey(user.id, attemptId, `${qid}.${extension}`);
+  await uploadAudio(c, key, buffer, contentType);
 
   const [existing] = await db
     .select()
@@ -257,7 +277,10 @@ speaking.post('/exams/:id/speaking/upload', authMiddleware(), async (c) => {
     .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, qid)));
 
   if (existing) {
-    await db.update(answers).set({ audioKey: key }).where(eq(answers.id, existing.id));
+    await db
+      .update(answers)
+      .set({ audioKey: key, userAnswer: null, aiScore: null, aiFeedback: null })
+      .where(eq(answers.id, existing.id));
   } else {
     await db.insert(answers).values({ attemptId, questionId: qid, audioKey: key });
   }
@@ -266,18 +289,31 @@ speaking.post('/exams/:id/speaking/upload', authMiddleware(), async (c) => {
 });
 
 speaking.post('/exams/:id/speaking/submit', authMiddleware(), async (c) => {
+  const examId = Number(c.req.param('id'));
   const attemptId = Number(c.req.query('attempt'));
   const user = c.get('user');
   const db = getDb(c.env.DB);
 
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) {
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PO') {
     return c.text('Forbidden', 403);
+  }
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
+
+  const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+  if (!exam) return c.notFound();
+  const examinerQuestions: string[] = (exam.generatedContent as any).speaking?.examinerQuestions || [];
+  const requiredQids = ['speaking', ...examinerQuestions.map((_, i) => `speaking-q${i}`)];
+  const saved = await db.select().from(answers).where(eq(answers.attemptId, attemptId));
+  const recordedQids = new Set(saved.filter((a) => a.audioKey).map((a) => a.questionId));
+  if (requiredQids.some((qid) => !recordedQids.has(qid))) {
+    return c.redirect(`/exams/${examId}/speaking?attempt=${attemptId}&error=recordings`);
   }
 
   await db
     .update(attempts)
-    .set({ status: 'pending_marking', submittedAt: new Date() })
+    .set({ status: 'pending_marking', submittedAt: new Date(), totalScore: null, scores: {}, aiFeedback: {} })
     .where(eq(attempts.id, attemptId));
   return c.redirect(`/marking/${attemptId}`);
 });

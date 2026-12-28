@@ -19,7 +19,7 @@ import {
   ListOrdered,
   GraduationCap,
 } from '../components/Icons';
-import { formatStatus, formatSection, formatErrorType } from '../lib/formatters';
+import { formatStatus, formatSection, formatErrorType, getAttemptScoreMax } from '../lib/formatters';
 import { computePassReadiness, type SectionCode } from '../lib/pass-readiness';
 import { ensureStaticPapers } from '../data/seed-papers';
 
@@ -106,7 +106,8 @@ dashboard.get('/dashboard', authMiddleware(), async (c) => {
               Pass readiness (Préparation)
             </h2>
             <p style="color:var(--muted);margin:0 0 var(--space-3);font-size:0.95rem;line-height:1.55;">
-              Likelihood of passing based on your recent drills (last 6 attempts per section) — not a guarantee.
+              Practice readiness index from recent AI-marked listening, reading and writing drills
+              (last 6 per section). This is not a calibrated pass probability; oral rehearsal is excluded.
             </p>
             <p style="margin:0;font-size:0.95rem;">{readiness.explanation}</p>
           </div>
@@ -125,7 +126,7 @@ dashboard.get('/dashboard', authMiddleware(), async (c) => {
                 }
                 style="font-size:0.85rem;"
               >
-                {readiness.confidence} confidence
+                {readiness.confidence} evidence coverage
               </span>
             </div>
             {readiness.avgTotal != null && (
@@ -144,13 +145,13 @@ dashboard.get('/dashboard', authMiddleware(), async (c) => {
           How to use this tool (Mode d'emploi)
         </h2>
         <p style="color:var(--muted);margin-top:0;">
-          Free DALF C1 past-paper drilling for listening, reading, and writing, plus optional oral practice with AI marking — not a live examiner session.
+          Free DALF C1 exam-style mock practice for listening, reading, and writing, plus optional text-based oral rehearsal — not a live examiner session.
         </p>
         <div style="display:grid;gap:var(--space-4);margin:var(--space-5) 0;">
           <div style="display:flex;gap:var(--space-3);align-items:flex-start;">
             <ListOrdered size={18} style={{ color: 'var(--accent)', flexShrink: '0', marginTop: '2px' }} />
             <div>
-              <strong>Scoring:</strong> each section /25. Official pass needs ≥50/100 overall and ≥5/25 per section (eliminatory).
+              <strong>Scoring:</strong> listening, reading and writing are marked /25; text-based oral rehearsal is marked separately /20. The official written/oral exam pass rule is ≥50/100 overall and ≥5/25 in every section.
             </div>
           </div>
           <ol style="margin:0;padding-left:1.25rem;line-height:1.7;">
@@ -244,16 +245,18 @@ dashboard.get('/dashboard', authMiddleware(), async (c) => {
                     <td>{(row.exam?.title || 'Unknown').replace(/^\[static\]\s*/, '')}</td>
                     <td>{formatSection(row.attempt.section)}</td>
                     <td>
-                      {row.attempt.totalScore != null ? (
+                      {row.attempt.status === 'completed' && row.attempt.totalScore != null ? (
                         <span
-                          class={`score-badge ${row.attempt.totalScore >= 5 ? 'score-pass' : 'score-fail'}`}
+                          class={row.attempt.section === 'PO' ? 'score-badge' : `score-badge ${row.attempt.totalScore >= 5 ? 'score-pass' : 'score-fail'}`}
                         >
-                          {row.attempt.totalScore >= 5 ? (
-                            <CheckCircle size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
-                          ) : (
-                            <XCircle size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+                          {row.attempt.section !== 'PO' && (
+                            row.attempt.totalScore >= 5 ? (
+                              <CheckCircle size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+                            ) : (
+                              <XCircle size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+                            )
                           )}
-                          {row.attempt.totalScore.toFixed(1)} / 25
+                          {row.attempt.totalScore.toFixed(1)} / {getAttemptScoreMax(row.attempt.section, row.attempt.scores)}
                         </span>
                       ) : (
                         '-'
