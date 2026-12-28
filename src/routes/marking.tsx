@@ -32,8 +32,10 @@ function sectionRoute(section: string): string {
 }
 
 function clamp(num: any, min: number, max: number): number {
-  const n = typeof num === 'number' && Number.isFinite(num) ? num : 0;
-  return Math.max(min, Math.min(max, n));
+  if (typeof num !== 'number' || !Number.isFinite(num)) {
+    throw new Error('AI marking returned a missing or invalid score');
+  }
+  return Math.max(min, Math.min(max, num));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -85,9 +87,8 @@ function clampSpeakingScores(s: any) {
   const entretien = clamp(s?.entretien, 0, 5);
   const lexique = clamp(s?.lexique, 0, 5);
   const morphosyntaxe = clamp(s?.morphosyntaxe, 0, 5);
-  const phonologie = clamp(s?.phonologie, 0, 5);
-  const total = expose + entretien + lexique + morphosyntaxe + phonologie;
-  return { expose, entretien, lexique, morphosyntaxe, phonologie, total: Math.round(total * 10) / 10 };
+  const total = expose + entretien + lexique + morphosyntaxe;
+  return { expose, entretien, lexique, morphosyntaxe, total: Math.round(total * 10) / 10 };
 }
 
 function normalizeErrorTags(tags: any) {
@@ -160,6 +161,17 @@ async function runMarking(c: any, attemptId: number, userId: number) {
       if (answeredRows.length === 0) {
         throw new Error('No answers found for this attempt — nothing to mark.');
       }
+      const seenQids = new Set<string>();
+      const duplicateQids = answeredRows
+        .filter((a) => {
+          if (seenQids.has(a.questionId)) return true;
+          seenQids.add(a.questionId);
+          return false;
+        })
+        .map((a) => a.questionId);
+      if (duplicateQids.length > 0) {
+        throw new Error(`Duplicate saved answers for question(s): ${duplicateQids.join(', ')}`);
+      }
 
       // A saved answer that doesn't match the paper's questions/answer key is
       // data corruption — fail loudly rather than silently dropping the score.
@@ -183,6 +195,26 @@ async function runMarking(c: any, attemptId: number, userId: number) {
         .filter((a) => a.aiScore != null)
         .reduce((sum, a) => sum + (a.aiScore ?? 0), 0);
       const pendingRows = answeredRows.filter((a) => a.aiScore == null);
+
+      // Objective questions without a required justification are deterministic:
+      // mark them locally instead of paying for an LLM to reinterpret a fixed key.
+      const normalizeObjective = (value: any) => String(value ?? '').trim().toLocaleLowerCase('fr');
+      for (let i = pendingRows.length - 1; i >= 0; i--) {
+        const row = pendingRows[i];
+        const q = allQuestions.find((qq: any) => qq.id === row.questionId);
+        const ak = answerKeyMap.get(row.questionId);
+        if ((q?.type === 'mcq' || q?.type === 'tf') && !ak?.justificationRequired) {
+          const accepted = q?.type === 'mcq'
+            ? [normalizeObjective(ak.correctAnswer)]
+            : [ak.correctAnswer, ...(ak.acceptableAnswers || [])].map(normalizeObjective);
+          const score = accepted.includes(normalizeObjective(row.userAnswer)) ? clamp(ak.points, 0, ak.points) : 0;
+          const feedbackText = score > 0 ? 'Correct.' : `Incorrect. Correct answer: ${ak.correctAnswer}`;
+          await db.update(answers).set({ aiScore: score, aiFeedback: feedbackText }).where(eq(answers.id, row.id));
+          totalScore += score;
+          markedRowIds.add(row.id);
+          pendingRows.splice(i, 1);
+        }
+      }
 
       // Group pending answers by source document, so each AI call carries the
       // transcript/text once and marks a batch of questions. A full section is
@@ -234,7 +266,7 @@ async function runMarking(c: any, attemptId: number, userId: number) {
               content: `SOURCE TEXT:\n${group.sourceText}\n\nQUESTIONS, ANSWER KEYS AND STUDENT ANSWERS:\n\n${group.tasks
                 .map(
                   (t) =>
-                    `[${t.qid}] MAX POINTS: ${t.ak.points}\nQUESTION: ${t.q.text}\nCORRECT ANSWER: ${t.ak.correctAnswer}\nACCEPTABLE ANSWERS: ${(t.ak.acceptableAnswers || []).join(', ')}\nSTUDENT ANSWER:\n${t.row.userAnswer}`
+                    `[${t.qid}] MAX POINTS: ${t.ak.points}\nQUESTION TYPE: ${t.q.type}\nQUESTION: ${t.q.text}\nCORRECT ANSWER: ${t.ak.correctAnswer}\nACCEPTABLE ANSWERS: ${(t.ak.acceptableAnswers || []).join(', ')}\nJUSTIFICATION REQUIRED: ${t.ak.justificationRequired ? (t.q.type === 'tf' ? 'YES — assess both the true/false choice and the justification' : 'YES — assess the required substantiation; no true/false choice is required for this open question') : 'NO'}\nSTUDENT ANSWER:\n${t.row.userAnswer}`
                 )
                 .join('\n\n')}`,
             },
@@ -282,6 +314,9 @@ async function runMarking(c: any, attemptId: number, userId: number) {
       }
 
       const maxScore = allQuestions.reduce((sum: number, q: any) => sum + q.points, 0);
+      if (!Number.isFinite(maxScore) || maxScore <= 0 || totalScore < 0 || totalScore > maxScore) {
+        throw new Error(`Invalid comprehension score total: ${totalScore}/${maxScore}`);
+      }
       scores = { raw: totalScore, max: maxScore, scaled: (totalScore / maxScore) * 25 };
       totalScore = scores.scaled;
     } else if (attempt.section === 'PE') {
@@ -291,44 +326,62 @@ async function runMarking(c: any, attemptId: number, userId: number) {
         throw new Error('No writing answers found for this attempt — nothing to mark.');
       }
       const dossier = content.writing.dossier.map((d: any) => d.text).join('\n\n');
+      const countWords = (text: string) => text.trim() ? text.trim().split(/\s+/).length : 0;
+      const synWords = countWords(synthese);
+      const essWords = countWords(essai);
+      let synRaw: any = null;
+      let essRaw: any = null;
+      let synScores = { length: 0, objectivity: 0, taskCompletion: 0, coherence: 0, lexique: 0, morphosyntaxe: 0, total: 0 };
+      let essScores = { taskCompletion: 0, coherence: 0, sociolinguistic: 0, lexique: 0, morphosyntaxe: 0, total: 0 };
 
-      const synResultJson = await chatCompletion(
-        c,
-        [
-          { role: 'system', content: MARKING_SYNTHESIS_PROMPT },
-          { role: 'user', content: `DOSSIER:\n${dossier}\n\nSTUDENT SYNTHESIS:\n${synthese}` },
-        ],
-        { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
-      );
+      // Official non-response rule: fewer than 100 words means there is not
+      // enough evaluable material. Do not ask an LLM to turn that into points.
+      if (synWords >= 100) {
+        const synResultJson = await chatCompletionWithRetry(
+          c,
+          [
+            { role: 'system', content: MARKING_SYNTHESIS_PROMPT },
+            { role: 'user', content: `DOSSIER:\n${dossier}\n\nSTUDENT SYNTHESIS:\n${synthese}` },
+          ],
+          { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
+        );
+        synRaw = JSON.parse(extractJson(synResultJson));
+        synScores = clampSyntheseScores(synRaw.scores);
+        synScores.length = synWords >= 200 && synWords <= 240 ? 0.5 : 0;
+        if (synWords >= 300) synScores.taskCompletion = Math.min(synScores.taskCompletion, 1);
+        synScores.total = Math.round((synScores.length + synScores.objectivity + synScores.taskCompletion + synScores.coherence + synScores.lexique + synScores.morphosyntaxe) * 10) / 10;
+      }
 
-      const essResultJson = await chatCompletion(
-        c,
-        [
-          { role: 'system', content: MARKING_ESSAY_PROMPT },
-          {
-            role: 'user',
-            content: `PROBLÉMATIQUE: ${content.writing.problematique}\n\nDOSSIER:\n${dossier}\n\nSTUDENT ESSAY:\n${essai}`,
-          },
-        ],
-        { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
-      );
-
-      const synRaw = JSON.parse(extractJson(synResultJson));
-      const essRaw = JSON.parse(extractJson(essResultJson));
-
-      const synScores = clampSyntheseScores(synRaw.scores);
-      const essScores = clampEssaiScores(essRaw.scores);
+      if (essWords >= 100) {
+        const essResultJson = await chatCompletionWithRetry(
+          c,
+          [
+            { role: 'system', content: MARKING_ESSAY_PROMPT },
+            {
+              role: 'user',
+              content: `PROBLÉMATIQUE: ${content.writing.problematique}\n\nDOSSIER:\n${dossier}\n\nSTUDENT ESSAY:\n${essai}`,
+            },
+          ],
+          { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
+        );
+        essRaw = JSON.parse(extractJson(essResultJson));
+        essScores = clampEssaiScores(essRaw.scores);
+      }
 
       scores = { synthese: synScores, essai: essScores };
       totalScore = synScores.total + essScores.total;
       feedback = {
-        synthese: typeof synRaw.feedback === 'string' ? synRaw.feedback : '',
-        essai: typeof essRaw.feedback === 'string' ? essRaw.feedback : '',
+        synthese: synRaw
+          ? (typeof synRaw.feedback === 'string' ? synRaw.feedback : '')
+          : `Insufficient evaluable material (${synWords} words; fewer than 100): 0/12.5.`,
+        essai: essRaw
+          ? (typeof essRaw.feedback === 'string' ? essRaw.feedback : '')
+          : `Insufficient evaluable material (${essWords} words; fewer than 100): 0/12.5.`,
       };
 
       for (const tag of normalizeErrorTags([
-        ...(Array.isArray(synRaw.errorTags) ? synRaw.errorTags : []),
-        ...(Array.isArray(essRaw.errorTags) ? essRaw.errorTags : []),
+        ...(Array.isArray(synRaw?.errorTags) ? synRaw.errorTags : []),
+        ...(Array.isArray(essRaw?.errorTags) ? essRaw.errorTags : []),
       ])) {
         await db.insert(errorLogs).values({
           userId,
@@ -345,72 +398,80 @@ async function runMarking(c: any, attemptId: number, userId: number) {
       if (synAns) await db.update(answers).set({ aiScore: synScores.total, aiFeedback: feedback.synthese }).where(eq(answers.id, synAns.id));
       if (essAns) await db.update(answers).set({ aiScore: essScores.total, aiFeedback: feedback.essai }).where(eq(answers.id, essAns.id));
     } else if (attempt.section === 'PO') {
-      const speakingAnswers = userAnswers.filter((a) => a.audioKey && a.questionId.startsWith('speaking'));
-      const transcripts: string[] = [];
-
-      for (const speakingAns of speakingAnswers) {
-        const obj = await getAudio(c, speakingAns.audioKey!);
-        if (!obj) continue;
-        const buffer = await obj.arrayBuffer();
-        const transcription = await transcribeAudio(c, buffer, `${speakingAns.questionId}.webm`, 'audio/webm', {
-          timeoutMs: 45000,
-        });
-        const label =
-          speakingAns.questionId === 'speaking'
-            ? 'EXPOSÉ'
-            : `QUESTION ${speakingAns.questionId.replace('speaking-q', '')}`;
-        transcripts.push(`[${label}]\n${transcription}`);
-        await db
-          .update(answers)
-          .set({ userAnswer: transcription })
-          .where(eq(answers.id, speakingAns.id));
+      const examinerQuestions: string[] = content.speaking?.examinerQuestions || [];
+      const expectedQids = ['speaking', ...examinerQuestions.map((_, i) => `speaking-q${i}`)];
+      const answerByQid = new Map(
+        userAnswers
+          .filter((a) => a.questionId.startsWith('speaking'))
+          .map((a) => [a.questionId, a])
+      );
+      const missingQids = expectedQids.filter((qid) => !answerByQid.get(qid)?.audioKey);
+      if (missingQids.length > 0) {
+        throw new Error(`Speaking attempt is incomplete — missing recording(s): ${missingQids.join(', ')}`);
       }
 
-      if (transcripts.length > 0) {
-        const examinerQs = (content.speaking?.examinerQuestions || [])
-          .map((q: string, i: number) => `${i}. ${q}`)
-          .join('\n');
-
-        const resultJson = await chatCompletion(
-          c,
-          [
-            { role: 'system', content: MARKING_SPEAKING_PROMPT },
-            {
-              role: 'user',
-              content: `DOSSIER:\n${content.speaking.dossier.map((d: any) => d.text).join('\n\n')}\n\nEXAMINER QUESTIONS:\n${examinerQs || '(none)'}\n\nSTUDENT TRANSCRIPTIONS:\n${transcripts.join('\n\n')}`,
-            },
-          ],
-          { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
-        );
-
-        const rawResult = JSON.parse(extractJson(resultJson));
-        const speakingScores = clampSpeakingScores(rawResult.scores);
-
-        scores = speakingScores;
-        totalScore = speakingScores.total;
-        feedback = {
-          general: typeof rawResult.feedback === 'string' ? rawResult.feedback : '',
-          transcription: transcripts.join('\n\n'),
-        };
-
-        for (const tag of normalizeErrorTags(rawResult.errorTags)) {
-          await db.insert(errorLogs).values({
-            userId,
-            attemptId,
-            errorType: tag.type,
-            originalText: tag.original,
-            correction: tag.correction,
-            explanation: tag.explanation,
-          });
-        }
-
-        const exposeAns = speakingAnswers.find((a) => a.questionId === 'speaking');
-        if (exposeAns) {
+      const transcripts: string[] = [];
+      for (const qid of expectedQids) {
+        const speakingAns = answerByQid.get(qid)!;
+        // Reuse a transcript saved by an interrupted run. Re-recording clears
+        // userAnswer, so only the current recording can be resumed this way.
+        let transcription = speakingAns.userAnswer?.trim() || '';
+        if (!transcription) {
+          const obj = await getAudio(c, speakingAns.audioKey!);
+          if (!obj) throw new Error(`Speaking recording is unavailable: ${qid}`);
+          const buffer = await obj.arrayBuffer();
+          transcription = (await transcribeAudio(c, buffer, `${qid}.webm`, 'audio/webm', {
+            timeoutMs: 45000,
+          })).trim();
+          if (!transcription) throw new Error(`Whisper returned an empty transcription: ${qid}`);
           await db
             .update(answers)
-            .set({ aiScore: speakingScores.total, aiFeedback: feedback.general })
-            .where(eq(answers.id, exposeAns.id));
+            .set({ userAnswer: transcription })
+            .where(eq(answers.id, speakingAns.id));
         }
+        const label = qid === 'speaking' ? 'EXPOSÉ' : `QUESTION ${Number(qid.replace('speaking-q', '')) + 1}`;
+        transcripts.push(`[${label}]\n${transcription}`);
+      }
+
+      const examinerQs = examinerQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+      const resultJson = await chatCompletionWithRetry(
+        c,
+        [
+          { role: 'system', content: MARKING_SPEAKING_PROMPT },
+          {
+            role: 'user',
+            content: `DOSSIER:\n${content.speaking.dossier.map((d: any) => d.text).join('\n\n')}\n\nEXAMINER QUESTIONS:\n${examinerQs || '(none)'}\n\nSTUDENT TRANSCRIPTIONS:\n${transcripts.join('\n\n')}`,
+          },
+        ],
+        { temperature: 0.3, max_tokens: 1500, jsonMode: true, timeoutMs: 45000 }
+      );
+
+      const rawResult = JSON.parse(extractJson(resultJson));
+      const speakingScores = clampSpeakingScores(rawResult.scores);
+      scores = speakingScores;
+      totalScore = speakingScores.total;
+      feedback = {
+        general: typeof rawResult.feedback === 'string' ? rawResult.feedback : '',
+        transcription: transcripts.join('\n\n'),
+      };
+
+      for (const tag of normalizeErrorTags(rawResult.errorTags)) {
+        await db.insert(errorLogs).values({
+          userId,
+          attemptId,
+          errorType: tag.type,
+          originalText: tag.original,
+          correction: tag.correction,
+          explanation: tag.explanation,
+        });
+      }
+
+      const exposeAns = answerByQid.get('speaking');
+      if (exposeAns) {
+        await db
+          .update(answers)
+          .set({ aiScore: speakingScores.total, aiFeedback: feedback.general })
+          .where(eq(answers.id, exposeAns.id));
       }
     }
 
