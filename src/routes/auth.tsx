@@ -400,8 +400,8 @@ auth.get('/register', (c) => {
         const client = createAuthClient({ baseURL: window.location.origin });
 
         const form = document.getElementById('register-form');
-        const emailInput = document.getElementById('email');
         const nameInput = document.getElementById('name');
+        const emailInput = document.getElementById('email');
         const passwordInput = document.getElementById('password');
         const submitBtn = document.getElementById('submit-btn');
         const errorBox = document.getElementById('error-box');
