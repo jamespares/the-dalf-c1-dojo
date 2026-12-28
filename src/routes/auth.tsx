@@ -191,7 +191,7 @@ auth.get('/forgot-password', (c) => {
   return c.html(
     <AuthLayout
       title="Forgot Password"
-      description="Request a secure password-reset link for your DALF C1 account."
+      description="Request a secure password-reset link for your DALF Dojo account."
       noindex
       canonicalPath="/forgot-password"
     >
