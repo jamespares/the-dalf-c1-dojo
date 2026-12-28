@@ -6,6 +6,7 @@ import { authMiddleware } from '../auth';
 import { Layout } from '../components/Layout';
 import { Navbar } from '../components/Navbar';
 import { CheckCircle, XCircle } from '../components/Icons';
+import { getAttemptScoreMax } from '../lib/formatters';
 
 const review = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -53,11 +54,12 @@ function ScoreBreakdown({ scores, totalScore, section }: { scores: any; totalSco
   }
 
   if (section === 'PO') {
+    const scoreMax = getAttemptScoreMax(section, scores);
     return (
       <div class="score-breakdown">
         <div class="score-row score-row-total">
-          <span>Total</span>
-          <span>{scores.total != null ? `${scores.total} / 25` : '—'}</span>
+          <span>{scoreMax === 25 ? 'Legacy oral practice total' : 'Text-based rehearsal total'}</span>
+          <span>{totalScore != null ? `${totalScore} / ${scoreMax}` : '—'}</span>
         </div>
       </div>
     );
@@ -117,18 +119,26 @@ review.get('/review/:attemptId', authMiddleware(), async (c) => {
 
         <div class="card">
           <h2>Score</h2>
-          {attempt.totalScore != null ? (
+          {attempt.status === 'completed' && attempt.totalScore != null ? (
             <div>
-              <span class={`score-badge ${attempt.totalScore >= 5 ? 'score-pass' : 'score-fail'}`} style="font-size:1.5rem;">
-                {attempt.totalScore.toFixed(1)} / 25
+              <span class={`score-badge ${attempt.section !== 'PO' ? (attempt.totalScore >= 5 ? 'score-pass' : 'score-fail') : ''}`} style="font-size:1.5rem;">
+                {attempt.totalScore.toFixed(1)} / {getAttemptScoreMax(attempt.section, scores)}
               </span>
-              <p style="margin-top:0.5rem; display: flex; align-items: center; gap: 0.35rem;">
-                {attempt.totalScore >= 5 ? (
-                  <><CheckCircle size={18} style={{ color: 'var(--success)' }} /> <span>Section passed</span></>
-                ) : (
-                  <><XCircle size={18} style={{ color: 'var(--error)' }} /> <span>Section failed (minimum 5/25 required)</span></>
-                )}
-              </p>
+              {attempt.section === 'PO' ? (
+                <p style="margin-top:0.5rem;">
+                  {getAttemptScoreMax(attempt.section, scores) === 25
+                    ? 'This historical attempt used the previous /25 oral-practice rubric. It is not an official oral score or pass/fail judgement.'
+                    : 'Text-based oral rehearsal only — pronunciation, prosody and live interaction are not assessed. This is not an official oral score or pass/fail judgement.'}
+                </p>
+              ) : (
+                <p style="margin-top:0.5rem; display: flex; align-items: center; gap: 0.35rem;">
+                  {attempt.totalScore >= 5 ? (
+                    <><CheckCircle size={18} style={{ color: 'var(--success)' }} /> <span>Section passed</span></>
+                  ) : (
+                    <><XCircle size={18} style={{ color: 'var(--error)' }} /> <span>Section failed (minimum 5/25 required)</span></>
+                  )}
+                </p>
+              )}
               <ScoreBreakdown scores={scores} totalScore={attempt.totalScore} section={attempt.section} />
             </div>
           ) : (

@@ -1,15 +1,19 @@
 import { Hono } from 'hono';
-import { eq, count, sql } from 'drizzle-orm';
+import { eq, count, sql, desc } from 'drizzle-orm';
 import { getDb } from '../db';
 import { attempts, errorLogs } from '../db/schema';
 import { authMiddleware } from '../auth';
 import { DashboardLayout } from '../components/DashboardLayout';
 import { Sparkles, TrendingUp, TrendingDown, Minus, Headphones, BookOpen, PenTool, Mic, Target } from '../components/Icons';
-import { formatErrorType, formatSection } from '../lib/formatters';
-import { generateAiInsights, type AiInsightsPayload } from '../ai';
+import { formatErrorType, formatSection, getAttemptScoreMax } from '../lib/formatters';
+import { generateAiInsights, type AiInsightsPayload, type AiInsights } from '../ai';
 import { computePassReadiness } from '../lib/pass-readiness';
 
 const insights = new Hono<{ Bindings: CloudflareBindings }>();
+
+// Cache only within this Worker isolate. The complete analytics payload is the
+// invalidation key, so a new mark/error automatically causes one fresh AI call.
+const insightsCache = new Map<string, { payloadKey: string; value: Awaited<ReturnType<typeof generateAiInsights>> }>();
 
 insights.get('/insights', authMiddleware(), async (c) => {
   const user = c.get('user');
@@ -36,16 +40,26 @@ insights.get('/insights', authMiddleware(), async (c) => {
   const userAttempts = await db
     .select()
     .from(attempts)
-    .where(eq(attempts.userId, user.id));
+    .where(eq(attempts.userId, user.id))
+    .orderBy(desc(attempts.startedAt), desc(attempts.id));
 
   const sectionCounts = { CO: 0, CE: 0, PE: 0, PO: 0 };
   const sectionTotals = { CO: 0, CE: 0, PE: 0, PO: 0 };
   let completedCount = 0;
+  let legacyPoCount = 0;
+  let legacyPoTotal = 0;
 
   for (const a of userAttempts) {
-    if (a.totalScore != null) {
-      sectionCounts[a.section as keyof typeof sectionCounts]++;
-      sectionTotals[a.section as keyof typeof sectionTotals] += a.totalScore;
+    if (a.status === 'completed' && a.totalScore != null) {
+      // Never average the historical /25 oral rubric with the new /20
+      // text-only rehearsal rubric as though they were the same scale.
+      if (a.section === 'PO' && getAttemptScoreMax(a.section, a.scores) === 25) {
+        legacyPoCount++;
+        legacyPoTotal += a.totalScore;
+      } else {
+        sectionCounts[a.section as keyof typeof sectionCounts]++;
+        sectionTotals[a.section as keyof typeof sectionTotals] += a.totalScore;
+      }
       completedCount++;
     }
   }
@@ -65,28 +79,40 @@ insights.get('/insights', authMiddleware(), async (c) => {
       count,
     })),
     errorBreakdown: sortedErrors.map((e) => ({ type: formatErrorType(e.type), count: e.count })),
-    recentAttempts: userAttempts.slice(0, 20).map((a) => ({
-      section: formatSection(a.section),
-      score: a.totalScore,
-      status: a.status,
-      date: a.startedAt ? a.startedAt.toISOString() : '',
-    })),
+    recentAttempts: userAttempts
+      .filter((a) => a.status === 'completed' && a.totalScore != null)
+      .slice(0, 20)
+      .map((a) => ({
+        section: formatSection(a.section),
+        score: a.totalScore,
+        scoreMax: getAttemptScoreMax(a.section, a.scores),
+        status: a.status,
+        date: a.startedAt ? a.startedAt.toISOString() : '',
+      })),
   };
 
   // Fetch AI insights with fallback
-  let aiInsights: {
-    summary: string;
-    focusAreas: string[];
-    trends: { section: string; direction: string; comment: string }[];
-    recommendations: string[];
-    strengths: string[];
-  } | null = null;
+  let aiInsights: AiInsights | null = null;
   let aiError = false;
 
-  try {
-    aiInsights = await generateAiInsights(c, aiPayload);
-  } catch {
-    aiError = true;
+  const payloadKey = JSON.stringify(aiPayload);
+  const cached = insightsCache.get(String(user.id));
+
+  if (completedCount > 0) {
+    if (cached?.payloadKey === payloadKey) {
+      aiInsights = cached.value;
+    } else {
+      try {
+        aiInsights = await generateAiInsights(c, aiPayload);
+        if (insightsCache.size >= 100) {
+          const oldestKey = insightsCache.keys().next().value;
+          if (oldestKey) insightsCache.delete(oldestKey);
+        }
+        insightsCache.set(String(user.id), { payloadKey, value: aiInsights });
+      } catch {
+        aiError = true;
+      }
+    }
   }
 
   return c.html(
@@ -100,7 +126,7 @@ insights.get('/insights', authMiddleware(), async (c) => {
           <p style="margin:0;flex:1;min-width:200px;">{readiness.explanation}</p>
           <div style="text-align:center;">
             <div style="font-size:2.25rem;font-weight:700;color:var(--accent);">{readiness.readinessPct}%</div>
-            <span class="score-badge score-pass" style="font-size:0.8rem;">{readiness.confidence} confidence</span>
+            <span class="score-badge score-pass" style="font-size:0.8rem;">{readiness.confidence} evidence coverage</span>
           </div>
         </div>
       </div>
@@ -217,7 +243,7 @@ insights.get('/insights', authMiddleware(), async (c) => {
               <div style="padding:var(--space-4);background:var(--dashboard-bg);border-radius:var(--radius-md);">
                 <p style="font-size:0.85rem;color:var(--muted);margin:0 0 var(--space-1);">{formatSection(section)}</p>
                 <p style="font-size:1.5rem;font-weight:700;margin:0;">
-                  {avg ? `${avg} / 25` : '—'}
+                  {avg ? `${avg} / ${section === 'PO' ? '20' : '25'}` : '—'}
                 </p>
                 <p style="font-size:0.8rem;color:var(--muted);margin:var(--space-1) 0 0;">
                   {count > 0 ? `${count} attempt${count === 1 ? '' : 's'}` : 'No attempts'}
@@ -226,6 +252,12 @@ insights.get('/insights', authMiddleware(), async (c) => {
             );
           })}
         </div>
+        {legacyPoCount > 0 && (
+          <p style="font-size:0.8rem;color:var(--muted);margin:var(--space-3) 0 0;">
+            {legacyPoCount} historical oral attempt{legacyPoCount === 1 ? '' : 's'} used the previous /25 rubric
+            (average {(legacyPoTotal / legacyPoCount).toFixed(1)} / 25); {legacyPoCount === 1 ? 'it is' : 'they are'} kept separate from the new /20 rehearsal average.
+          </p>
+        )}
       </div>
 
       {/* Error breakdown */}

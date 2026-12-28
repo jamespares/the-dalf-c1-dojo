@@ -6,7 +6,8 @@ import { authMiddleware, isAdmin } from '../auth';
 import { DashboardLayout } from '../components/DashboardLayout';
 import { Headphones, BookOpen, PenTool, Mic, ArrowRight } from '../components/Icons';
 import { ensureStaticPapers, displayExamTitle, isStaticExamTitle } from '../data/seed-papers';
-import { computePassReadiness } from '../lib/pass-readiness';
+import { computePassReadiness, PASS_THRESHOLD_TOTAL } from '../lib/pass-readiness';
+import { getAttemptScoreMax } from '../lib/formatters';
 
 const examRoutes = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -73,7 +74,7 @@ examRoutes.get('/exams', authMiddleware(), async (c) => {
             Free curated DALF C1 mocks — listening, reading, writing, plus optional oral practice.
           </p>
         </div>
-        {readiness.confidence === 'High' && readiness.readinessPct >= 80 && (
+        {readiness.confidence === 'High' && readiness.avgTotal != null && readiness.avgTotal >= PASS_THRESHOLD_TOTAL && readiness.belowEliminatory.length === 0 && (
           <span class="score-badge score-pass" style="align-self:center;">
             Pass readiness {readiness.readinessPct}%
           </span>
@@ -110,8 +111,8 @@ examRoutes.get('/exams', authMiddleware(), async (c) => {
                     {attempt ? (
                       attempt.status === 'completed' ? (
                         <div style="display:flex;flex-direction:column;gap:var(--space-2);align-items:flex-start;">
-                          <span class={`score-badge ${((attempt.totalScore ?? 0) >= 5) ? 'score-pass' : 'score-fail'}`}>
-                            {attempt.totalScore?.toFixed(1) || '-'} / 25
+                          <span class={section === 'PO' ? 'score-badge' : `score-badge ${((attempt.totalScore ?? 0) >= 5) ? 'score-pass' : 'score-fail'}`}>
+                            {attempt.totalScore?.toFixed(1) || '-'} / {getAttemptScoreMax(section, attempt.scores)}
                           </span>
                           <div style="display:flex;gap:var(--space-2);">
                             <a href={`/review/${attempt.id}`} class="btn btn-secondary" style="font-size:0.85rem;">
@@ -160,6 +161,12 @@ examRoutes.post('/exams/:id/start', authMiddleware(), async (c) => {
   const section = body.section;
 
   const db = getDb(c.env.DB);
+  if (!['CO', 'CE', 'PE', 'PO'].includes(section)) return c.notFound();
+
+  const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+  if (!exam || exam.status !== 'active' || (!isAdmin(user, c.env) && !isStaticExamTitle(exam.title))) {
+    return c.notFound();
+  }
 
   // Reuse the latest attempt only if it's still active; completed or failed
   // attempts stay in history and a fresh attempt is created (retake).
