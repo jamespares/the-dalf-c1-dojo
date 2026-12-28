@@ -108,7 +108,7 @@ export function computePassReadiness(allAttempts: AttemptScore[]): PassReadiness
   } else if (withScores.length < SECTIONS.length) {
     explanation = `Partial index from ${withScores.length} of ${SECTIONS.length} included sections, scaled to /100 for orientation. Oral rehearsal is excluded; this is not a pass probability.`;
   } else if (attemptsNeeded > 0) {
-    explanation = `Based on your recent drills (last ${WINDOW_SIZE} per section). Complete ${attemptsNeeded} more attempt${attemptsNeeded === 1 ? '' : 's'} in your weakest section for High confidence.`;
+    explanation = `Based on your recent drills (last ${WINDOW_SIZE} per section). Complete ${attemptsNeeded} more attempt${attemptsNeeded === 1 ? '' : 's'} in your weakest section for High evidence coverage.`;
   } else if (avgTotal != null && avgTotal >= PASS_THRESHOLD_TOTAL) {
     explanation = `Your recent listening, reading and writing averages scale to ${avgTotal.toFixed(1)}/100 — at or above the official ${PASS_THRESHOLD_TOTAL}/100 pass bar, with no eliminatory result in the last ${WINDOW_SIZE} attempts per included section. This is a practice index, not a pass probability; oral performance is excluded.`;
   } else {

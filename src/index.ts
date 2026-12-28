@@ -15,6 +15,7 @@ import insights from './routes/insights';
 import settings from './routes/settings';
 import terms from './routes/terms';
 import privacy from './routes/privacy';
+import methodology from './routes/methodology';
 import { createAuth, adminMiddleware } from './auth';
 import { getDb } from './db';
 import { sendEmailViaCloudflare } from './email';
@@ -120,5 +121,6 @@ app.route('/', insights);
 app.route('/', settings);
 app.route('/', terms);
 app.route('/', privacy);
+app.route('/', methodology);
 
 export default app;

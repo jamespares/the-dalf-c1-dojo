@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /exams
+Disallow: /insights
+Disallow: /marking/
+Disallow: /practice
+Disallow: /profile
+Disallow: /review/
+Disallow: /settings
+
+Sitemap: https://thedalfdojo.com/sitemap.xml
