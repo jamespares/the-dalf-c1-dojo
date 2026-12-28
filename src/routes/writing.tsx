@@ -69,7 +69,7 @@ writing.get('/exams/:id/writing', authMiddleware(), async (c) => {
 
       <form method="post" action={`/exams/${examId}/writing/save?attempt=${attempt.id}`}>
         <div class="card">
-          <h2>Part 1 — Synthèse (220-240 words)</h2>
+          <h2>Part 1 — Synthèse (200–240 words)</h2>
           <p style="color:var(--muted);">{content.writing.synthesisPrompt}</p>
           <textarea
             class="essay-area"

@@ -86,7 +86,7 @@ OUTPUT JSON STRUCTURE:
     { "title": "string", "text": "string (200-300 words, interview excerpt or case study, optional)" }
   ],
   "problematique": "string (a research question inviting personal reflection, e.g. 'Dans quelle mesure... peut-il constituer une réponse aux enjeux contemporains ?')",
-  "synthesisPrompt": "A l'aide des documents ci-dessus, rédigez une synthèse de 220 à 240 mots présentant les éléments essentiels du dossier. Vous devez reformuler les idées en vos propres mots. N'exprimez pas d'opinion personnelle.",
+  "synthesisPrompt": "A l'aide des documents ci-dessus, rédigez une synthèse de 200–240 mots présentant les éléments essentiels du dossier. Vous devez reformuler les idées en vos propres mots. N'exprimez pas d'opinion personnelle.",
   "essayPrompt": "A partir des documents et de la problématique ci-dessus, rédigez un essai argumenté de 250 mots minimum en développant votre point de vue personnel."
 }`;
 
