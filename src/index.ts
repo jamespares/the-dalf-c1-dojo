@@ -16,7 +16,7 @@ import settings from './routes/settings';
 import terms from './routes/terms';
 import privacy from './routes/privacy';
 import methodology from './routes/methodology';
-import { createAuth, adminMiddleware } from './auth';
+import { createAuth, adminMiddleware, prepareLegacyPasswordReset } from './auth';
 import { getDb } from './db';
 import { sendEmailViaCloudflare } from './email';
 
@@ -45,6 +45,9 @@ app.get('/papers/*', async (c) => {
 // Better Auth API routes — handle all sub-paths
 app.all('/api/auth/*', async (c) => {
   try {
+    if (c.req.method === 'POST' && c.req.path === '/api/auth/request-password-reset') {
+      await prepareLegacyPasswordReset(c.req.raw, c.env);
+    }
     const auth = createAuth(c.env);
     return auth.handler(c.req.raw);
   } catch (err: any) {

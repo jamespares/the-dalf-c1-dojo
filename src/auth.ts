@@ -8,6 +8,13 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 
 const BETTER_AUTH_COOKIE = 'better-auth.session_token';
 
+type AuthEnv = {
+  DB: D1Database;
+  BETTER_AUTH_SECRET: string;
+  BETTER_AUTH_URL: string;
+  SEND_EMAIL?: SendEmail;
+};
+
 // Unified user type used across the app
 export type AppUser = {
   id: number;
@@ -16,7 +23,7 @@ export type AppUser = {
   createdAt: Date | null;
 };
 
-export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BETTER_AUTH_URL: string; SEND_EMAIL?: SendEmail }) {
+export function createAuth(env: AuthEnv) {
   return betterAuth({
     database: drizzleAdapter(getDb(env.DB), {
       provider: 'sqlite',
@@ -32,6 +39,38 @@ export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BE
       autoSignIn: true,
       minPasswordLength: 6,
       resetPasswordTokenExpiresIn: 3600,
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        const db = getDb(env.DB);
+        let legacyUser: { id: number; passwordHash: string } | undefined;
+        try {
+          [legacyUser] = await db
+            .select({ id: users.id, passwordHash: users.passwordHash })
+            .from(users)
+            .where(sql`lower(${users.email}) = lower(${user.email})`)
+            .limit(1);
+        } catch (err: any) {
+          // Do not skip Better Auth's built-in revocation when this optional
+          // migration lookup fails. Any legacy hash remains intact and locked.
+          console.error('[onPasswordReset] legacy lookup failed:', err?.message || err);
+          return;
+        }
+
+        // Modern accounts use Better Auth's built-in revocation below. The
+        // extra fail-safe is needed only while migrating a protected legacy row.
+        if (!legacyUser?.passwordHash) return;
+
+        // Never clear the legacy marker unless session revocation succeeded.
+        // If any later write fails, the row remains locked and can be recovered
+        // by requesting and completing a fresh reset link.
+        await db.delete(baSession).where(eq(baSession.userId, user.id));
+        await db.update(baUser)
+          .set({ emailVerified: true, updatedAt: new Date() })
+          .where(eq(baUser.id, user.id));
+        await db.update(users)
+          .set({ passwordHash: '' })
+          .where(eq(users.id, legacyUser.id));
+      },
       sendResetPassword: async ({ user, url }) => {
         if (!env.SEND_EMAIL) {
           console.error('[sendResetPassword] SEND_EMAIL binding is missing. Cannot send reset password email.');
@@ -55,30 +94,6 @@ export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BE
         }
       },
     },
-    emailVerification: {
-      expiresIn: 3600,
-      autoSignInAfterVerification: true,
-      sendVerificationEmail: async ({ user, url }) => {
-        if (!env.SEND_EMAIL) {
-          console.error('[sendVerificationEmail] SEND_EMAIL binding is missing. Cannot send verification email.');
-          throw new Error('Email service is not configured.');
-        }
-
-        try {
-          const result = await env.SEND_EMAIL.send({
-            from: { name: 'The DALF Dojo', email: 'noreply@thedalfdojo.com' },
-            to: user.email,
-            subject: 'Verify your email for The DALF Dojo',
-            text: `Click the following link to verify your email and continue to your account: ${url}`,
-            html: `<p>Click <a href="${url}">here</a> to verify your email and continue to your account.</p>`,
-          });
-          console.log('[sendVerificationEmail] Email accepted by Cloudflare. Message ID:', result.messageId);
-        } catch (e: any) {
-          console.error('[sendVerificationEmail] Failed to send verification email:', e?.message || e);
-          throw new Error('Failed to send verification email. Please try again.');
-        }
-      },
-    },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
@@ -87,6 +102,33 @@ export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BE
       },
     },
   });
+}
+
+/**
+ * Some pre-Better-Auth bridge rows have no corresponding ba_user. Provision
+ * only that empty identity so Better Auth can issue its normal reset email.
+ * No credential or session is created; the legacy row remains locked until
+ * onPasswordReset completes the migration.
+ */
+export async function prepareLegacyPasswordReset(request: Request, env: AuthEnv): Promise<void> {
+  const body = await request.clone().json().catch(() => null) as { email?: unknown } | null;
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!email) return;
+
+  const db = getDb(env.DB);
+  const [legacyUser] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(sql`lower(${users.email}) = lower(${email}) AND ${users.passwordHash} <> ''`)
+    .limit(1);
+  if (!legacyUser) return;
+
+  await db.insert(baUser).values({
+    id: crypto.randomUUID(),
+    name: null,
+    email: legacyUser.email.toLowerCase(),
+    emailVerified: false,
+  }).onConflictDoNothing();
 }
 
 export async function getCurrentUser(c: Context): Promise<AppUser | null> {
@@ -104,12 +146,11 @@ export async function getCurrentUser(c: Context): Promise<AppUser | null> {
       .where(sql`lower(${users.email}) = lower(${session.user.email})`)
       .limit(1);
     if (legacyUser) {
-      // Pre-Better-Auth rows contain a legacy password hash. Never attach those
-      // identities to an unverified email-only registration; modern bridge rows
-      // (empty hash) and verified legacy users remain backwards compatible.
-      if (!legacyUser.passwordHash || session.user.emailVerified) return legacyUser;
-      c.set('authFailure', 'legacy_verification_required');
-      console.error('[getCurrentUser] blocked unverified legacy identity claim');
+      // A legacy hash means this row predates Better Auth. Only a completed
+      // password reset may clear it; email verification alone never unlocks it.
+      if (!legacyUser.passwordHash) return legacyUser;
+      c.set('authFailure', 'legacy_reset_required');
+      console.error('[getCurrentUser] blocked unmigrated legacy identity claim');
       return null;
     }
 
@@ -139,7 +180,7 @@ export function authMiddleware() {
   return async (c: Context, next: () => Promise<void>) => {
     const user = await getCurrentUser(c);
     if (!user) {
-      const reason = c.get('authFailure') === 'legacy_verification_required' ? '?reason=legacy-verification' : '';
+      const reason = c.get('authFailure') === 'legacy_reset_required' ? '?reason=legacy-reset' : '';
       return c.redirect(`/login${reason}`);
     }
     c.set('user', user);
@@ -156,7 +197,7 @@ export function adminMiddleware() {
   return async (c: Context, next: () => Promise<void>) => {
     const user = await getCurrentUser(c);
     if (!user) {
-      const reason = c.get('authFailure') === 'legacy_verification_required' ? '?reason=legacy-verification' : '';
+      const reason = c.get('authFailure') === 'legacy_reset_required' ? '?reason=legacy-reset' : '';
       return c.redirect(`/login${reason}`);
     }
 

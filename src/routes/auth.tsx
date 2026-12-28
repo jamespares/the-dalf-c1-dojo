@@ -49,7 +49,7 @@ const BuiltByFooter = () => (
 );
 
 auth.get('/login', (c) => {
-  const legacyVerificationRequired = c.req.query('reason') === 'legacy-verification';
+  const legacyResetRequired = c.req.query('reason') === 'legacy-reset';
 
   return c.html(
     <AuthLayout
@@ -65,10 +65,11 @@ auth.get('/login', (c) => {
         <h1 class="auth-title">Welcome Back</h1>
         <p class="auth-subtitle">Sign in to your account</p>
 
-        {legacyVerificationRequired && (
+        {legacyResetRequired && (
           <div class="alert alert-warning" role="alert" style="margin-bottom:1rem;">
-            Your password worked. This older account needs a one-time email verification before it can be opened.
-            Enter your email below, then choose <strong>Send verification link</strong>.
+            This older account needs a one-time password reset before it can be opened.
+            Enter your account email below, then choose <strong>Send password-reset link</strong>.
+            Your previous attempts will remain attached to your account.
           </div>
         )}
 
@@ -87,8 +88,8 @@ auth.get('/login', (c) => {
           <div id="error-box" class="hidden alert alert-danger"></div>
           <div id="success-box" class="hidden alert alert-success"></div>
           <button type="submit" id="submit-btn" class="auth-btn">Sign In</button>
-          {legacyVerificationRequired && (
-            <button type="button" id="verify-btn" class="auth-btn" style="margin-top:0.75rem;">Send verification link</button>
+          {legacyResetRequired && (
+            <button type="button" id="reset-btn" class="auth-btn" style="margin-top:0.75rem;">Send password-reset link</button>
           )}
         </form>
 
@@ -109,7 +110,7 @@ auth.get('/login', (c) => {
         const emailInput = document.getElementById('email');
         const passwordInput = document.getElementById('password');
         const submitBtn = document.getElementById('submit-btn');
-        const verifyBtn = document.getElementById('verify-btn');
+        const resetBtn = document.getElementById('reset-btn');
         const errorBox = document.getElementById('error-box');
         const successBox = document.getElementById('success-box');
 
@@ -142,8 +143,8 @@ auth.get('/login', (c) => {
           }
         });
 
-        if (verifyBtn) {
-          verifyBtn.addEventListener('click', async () => {
+        if (resetBtn) {
+          resetBtn.addEventListener('click', async () => {
             errorBox.classList.add('hidden');
             successBox.classList.add('hidden');
 
@@ -154,30 +155,30 @@ auth.get('/login', (c) => {
               return;
             }
 
-            verifyBtn.disabled = true;
-            verifyBtn.textContent = 'Sending...';
+            resetBtn.disabled = true;
+            resetBtn.textContent = 'Sending...';
 
             try {
-              const { error } = await client.sendVerificationEmail({
+              const { error } = await client.requestPasswordReset({
                 email: emailInput.value,
-                callbackURL: '/dashboard',
+                redirectTo: '/reset-password',
               });
 
               if (error) {
-                errorBox.textContent = error.message || 'Could not send the verification email. Please try again.';
+                errorBox.textContent = 'Could not request a password reset. Please try again.';
                 errorBox.classList.remove('hidden');
-                verifyBtn.disabled = false;
-                verifyBtn.textContent = 'Send verification link';
+                resetBtn.disabled = false;
+                resetBtn.textContent = 'Send password-reset link';
               } else {
-                successBox.textContent = 'If this account needs verification, a link is on its way. Open it to continue to your dashboard.';
+                successBox.textContent = 'If an account exists for that email, a password-reset link is on its way. Open it to choose a new password, then sign in.';
                 successBox.classList.remove('hidden');
-                verifyBtn.textContent = 'Sent';
+                resetBtn.textContent = 'Sent';
               }
             } catch (err) {
               errorBox.textContent = 'Could not reach the email service. Check your connection and try again.';
               errorBox.classList.remove('hidden');
-              verifyBtn.disabled = false;
-              verifyBtn.textContent = 'Send verification link';
+              resetBtn.disabled = false;
+              resetBtn.textContent = 'Send password-reset link';
             }
           });
         }
@@ -190,7 +191,7 @@ auth.get('/forgot-password', (c) => {
   return c.html(
     <AuthLayout
       title="Forgot Password"
-      description="Request a secure password-reset link for your DALF Dojo account."
+      description="Request a secure password-reset link for your DALF C1 account."
       noindex
       canonicalPath="/forgot-password"
     >
@@ -237,7 +238,7 @@ auth.get('/forgot-password', (c) => {
           submitBtn.disabled = true;
           submitBtn.textContent = 'Sending...';
 
-          const { data, error } = await client.forgetPassword({
+          const { data, error } = await client.requestPasswordReset({
             email: emailInput.value,
             redirectTo: '/reset-password',
           });
@@ -337,7 +338,7 @@ auth.get('/reset-password', (c) => {
           });
 
           if (error) {
-            errorBox.textContent = error.message || 'Failed to reset password. The link may have expired.';
+            errorBox.textContent = 'Could not update the password. The link may have expired or already been used. Request a new reset link and try again.';
             errorBox.classList.remove('hidden');
             submitBtn.disabled = false;
             submitBtn.textContent = 'Update Password';
