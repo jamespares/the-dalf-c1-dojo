@@ -9,6 +9,11 @@ import { Navbar } from '../components/Navbar';
 
 const listening = new Hono<{ Bindings: CloudflareBindings }>();
 
+function splitTfAnswer(answer: string | null | undefined): { choice: string; justification: string } {
+  const [choice, ...rest] = String(answer || '').split('\nJustification: ');
+  return { choice, justification: rest.join('\nJustification: ') };
+}
+
 listening.get('/exams/:id/listening', authMiddleware(), async (c) => {
   const user = c.get('user');
   const examId = Number(c.req.param('id'));
@@ -20,13 +25,24 @@ listening.get('/exams/:id/listening', authMiddleware(), async (c) => {
 
   const content = exam.generatedContent as any;
   const audioKeys = (exam.audioKeys as any) || {};
+  const justificationRequired = new Set<string>(
+    [
+      ...content.listening.longDocument.answerKey,
+      ...content.listening.shortDocuments.flatMap((d: any) => d.answerKey),
+    ]
+      .filter((ak: any) => ak.justificationRequired)
+      .map((ak: any) => ak.questionId)
+  );
 
   // Get or create attempt
   let attempt = attemptId
     ? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0]
     : undefined;
 
-  if (!attempt || attempt.userId !== user.id) {
+  if (attemptId && (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CO')) {
+    return c.notFound();
+  }
+  if (!attempt) {
     const [newAttempt] = await db
       .insert(attempts)
       .values({ userId: user.id, examId, section: 'CO', status: 'in_progress' })
@@ -98,12 +114,20 @@ listening.get('/exams/:id/listening', authMiddleware(), async (c) => {
                   </label>
                 ))
               ) : q.type === 'tf' ? (
-                <select name={`q_${q.id}`}>
-                  <option value="">Select...</option>
-                  <option value="Vrai" selected={answerMap.get(q.id) === 'Vrai'}>Vrai</option>
-                  <option value="Faux" selected={answerMap.get(q.id) === 'Faux'}>Faux</option>
-                  <option value="Non mentionné" selected={answerMap.get(q.id) === 'Non mentionné'}>Non mentionné</option>
-                </select>
+                <>
+                  <select name={`q_${q.id}`}>
+                    <option value="">Select...</option>
+                    <option value="Vrai" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Vrai'}>Vrai</option>
+                    <option value="Faux" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Faux'}>Faux</option>
+                    <option value="Non mentionné" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Non mentionné'}>Non mentionné</option>
+                  </select>
+                  {justificationRequired.has(q.id) && (
+                    <textarea
+                      name={`q_${q.id}_justification`}
+                      placeholder="Justifiez votre réponse en vos propres mots (obligatoire)."
+                    >{splitTfAnswer(answerMap.get(q.id)).justification}</textarea>
+                  )}
+                </>
               ) : (
                 <textarea name={`q_${q.id}`}>{answerMap.get(q.id) || ''}</textarea>
               )}
@@ -144,12 +168,20 @@ listening.get('/exams/:id/listening', authMiddleware(), async (c) => {
                         </label>
                       ))
                     ) : q.type === 'tf' ? (
-                      <select name={`q_${q.id}`}>
-                        <option value="">Select...</option>
-                        <option value="Vrai" selected={answerMap.get(q.id) === 'Vrai'}>Vrai</option>
-                        <option value="Faux" selected={answerMap.get(q.id) === 'Faux'}>Faux</option>
-                        <option value="Non mentionné" selected={answerMap.get(q.id) === 'Non mentionné'}>Non mentionné</option>
-                      </select>
+                      <>
+                        <select name={`q_${q.id}`}>
+                          <option value="">Select...</option>
+                          <option value="Vrai" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Vrai'}>Vrai</option>
+                          <option value="Faux" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Faux'}>Faux</option>
+                          <option value="Non mentionné" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Non mentionné'}>Non mentionné</option>
+                        </select>
+                        {justificationRequired.has(q.id) && (
+                          <textarea
+                            name={`q_${q.id}_justification`}
+                            placeholder="Justifiez votre réponse en vos propres mots (obligatoire)."
+                          >{splitTfAnswer(answerMap.get(q.id)).justification}</textarea>
+                        )}
+                      </>
                     ) : (
                       <textarea name={`q_${q.id}`}>{answerMap.get(q.id) || ''}</textarea>
                     )}
@@ -187,23 +219,29 @@ async function saveListeningAnswers(
   ];
 
   for (const q of allQuestions as any[]) {
-    const val = body[`q_${q.id}`];
-    if (typeof val === 'string' && val.trim()) {
-      const [existing] = await db
-        .select()
-        .from(answers)
-        .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, q.id)));
+    const rawVal = body[`q_${q.id}`];
+    const justification = body[`q_${q.id}_justification`];
+    const val = q.type === 'tf' && typeof rawVal === 'string' && typeof justification === 'string' && justification.trim()
+      ? `${rawVal || '(no choice selected)'}\nJustification: ${justification.trim()}`
+      : rawVal;
+    if (typeof val !== 'string') continue;
 
-      if (existing) {
-        // Clear any prior mark when the answer text changes, so a resubmit
-        // re-marks it instead of resuming with a stale score.
+    const [existing] = await db
+      .select()
+      .from(answers)
+      .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, q.id)));
+
+    if (existing) {
+      // Preserve existing marks when the answer is unchanged; clear them only
+      // when the learner actually edits or clears an answer.
+      if ((existing.userAnswer || '') !== val) {
         await db
           .update(answers)
           .set({ userAnswer: val, aiScore: null, aiFeedback: null })
           .where(eq(answers.id, existing.id));
-      } else {
-        await db.insert(answers).values({ attemptId, questionId: q.id, userAnswer: val });
       }
+    } else if (val.trim()) {
+      await db.insert(answers).values({ attemptId, questionId: q.id, userAnswer: val });
     }
   }
 }
@@ -220,7 +258,9 @@ listening.post('/exams/:id/listening/save', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CO') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
   if (!exam) return c.notFound();
@@ -238,7 +278,9 @@ listening.post('/exams/:id/listening/submit', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CO') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
   if (!exam) return c.notFound();
@@ -254,18 +296,47 @@ listening.post('/exams/:id/listening/submit', authMiddleware(), async (c) => {
 
   await db
     .update(attempts)
-    .set({ status: 'pending_marking', submittedAt: new Date() })
+    .set({ status: 'pending_marking', submittedAt: new Date(), totalScore: null, scores: {}, aiFeedback: {} })
     .where(eq(attempts.id, attemptId));
 
   return c.redirect(`/marking/${attemptId}`);
 });
 
-// Audio proxy
+// Audio proxy: generated exam audio is restricted to its exam; learner recordings
+// are restricted to the owning user, attempt and saved answer.
 listening.get('/exams/:id/audio/:key', authMiddleware(), async (c) => {
+  const examId = Number(c.req.param('id'));
+  const user = c.get('user');
   const key = decodeURIComponent(c.req.param('key') || '');
+  const db = getDb(c.env.DB);
+  let allowed = false;
+  let privateRecording = false;
+
+  if (key.startsWith(`exams/${examId}/`)) {
+    const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
+    allowed = !!exam && JSON.stringify(exam.audioKeys || {}).includes(JSON.stringify(key));
+  } else {
+    const match = key.match(/^users\/(\d+)\/attempts\/(\d+)\/[^/]+$/);
+    if (match && Number(match[1]) === user.id) {
+      const attemptId = Number(match[2]);
+      const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
+      if (attempt && attempt.userId === user.id && attempt.examId === examId) {
+        const [ownedAnswer] = await db
+          .select({ id: answers.id })
+          .from(answers)
+          .where(and(eq(answers.attemptId, attemptId), eq(answers.audioKey, key)))
+          .limit(1);
+        allowed = !!ownedAnswer;
+      }
+    }
+    privateRecording = true;
+  }
+
+  if (!allowed) return c.notFound();
   const obj = await getAudio(c, key);
   if (!obj) return c.notFound();
   c.header('Content-Type', obj.httpMetadata?.contentType || 'audio/mpeg');
+  c.header('Cache-Control', privateRecording ? 'private, no-store' : 'private, max-age=86400');
   return c.body(await obj.arrayBuffer());
 });
 

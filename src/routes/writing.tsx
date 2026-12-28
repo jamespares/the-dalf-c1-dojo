@@ -23,7 +23,10 @@ writing.get('/exams/:id/writing', authMiddleware(), async (c) => {
     ? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0]
     : undefined;
 
-  if (!attempt || attempt.userId !== user.id) {
+  if (attemptId && (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PE')) {
+    return c.notFound();
+  }
+  if (!attempt) {
     const [newAttempt] = await db
       .insert(attempts)
       .values({ userId: user.id, examId, section: 'PE', status: 'in_progress' })
@@ -120,19 +123,19 @@ async function saveWritingAnswers(
   ];
 
   for (const f of fields) {
-    if (typeof f.val === 'string' && f.val.trim()) {
-      const [existing] = await db
-        .select()
-        .from(answers)
-        .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, f.id)));
+    if (typeof f.val !== 'string') continue;
 
-      if (existing) {
-        // Clear any prior mark when the answer text changes, so a resubmit
-        // re-marks it instead of resuming with a stale score.
+    const [existing] = await db
+      .select()
+      .from(answers)
+      .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, f.id)));
+
+    if (existing) {
+      if ((existing.userAnswer || '') !== f.val) {
         await db.update(answers).set({ userAnswer: f.val, aiScore: null, aiFeedback: null }).where(eq(answers.id, existing.id));
-      } else {
-        await db.insert(answers).values({ attemptId, questionId: f.id, userAnswer: f.val });
       }
+    } else if (f.val.trim()) {
+      await db.insert(answers).values({ attemptId, questionId: f.id, userAnswer: f.val });
     }
   }
 }
@@ -149,7 +152,9 @@ writing.post('/exams/:id/writing/save', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PE') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   const body = await c.req.parseBody();
   await saveWritingAnswers(db, attemptId, body);
@@ -164,7 +169,9 @@ writing.post('/exams/:id/writing/submit', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'PE') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   // The submit button posts the full answer form (formaction), so persist
   // everything first — text written since the last manual save must not be lost.
@@ -177,7 +184,7 @@ writing.post('/exams/:id/writing/submit', authMiddleware(), async (c) => {
 
   await db
     .update(attempts)
-    .set({ status: 'pending_marking', submittedAt: new Date() })
+    .set({ status: 'pending_marking', submittedAt: new Date(), totalScore: null, scores: {}, aiFeedback: {} })
     .where(eq(attempts.id, attemptId));
   return c.redirect(`/marking/${attemptId}`);
 });

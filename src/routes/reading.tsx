@@ -8,6 +8,11 @@ import { Navbar } from '../components/Navbar';
 
 const reading = new Hono<{ Bindings: CloudflareBindings }>();
 
+function splitTfAnswer(answer: string | null | undefined): { choice: string; justification: string } {
+  const [choice, ...rest] = String(answer || '').split('\nJustification: ');
+  return { choice, justification: rest.join('\nJustification: ') };
+}
+
 reading.get('/exams/:id/reading', authMiddleware(), async (c) => {
   const user = c.get('user');
   const examId = Number(c.req.param('id'));
@@ -18,12 +23,18 @@ reading.get('/exams/:id/reading', authMiddleware(), async (c) => {
   if (!exam) return c.notFound();
 
   const content = exam.generatedContent as any;
+  const justificationRequired = new Set<string>(
+    content.reading.answerKey.filter((ak: any) => ak.justificationRequired).map((ak: any) => ak.questionId)
+  );
 
   let attempt = attemptId
     ? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0]
     : undefined;
 
-  if (!attempt || attempt.userId !== user.id) {
+  if (attemptId && (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CE')) {
+    return c.notFound();
+  }
+  if (!attempt) {
     const [newAttempt] = await db
       .insert(attempts)
       .values({ userId: user.id, examId, section: 'CE', status: 'in_progress' })
@@ -77,12 +88,20 @@ reading.get('/exams/:id/reading', authMiddleware(), async (c) => {
                   </label>
                 ))
               ) : q.type === 'tf' ? (
-                <select name={`q_${q.id}`}>
-                  <option value="">Select...</option>
-                  <option value="Vrai" selected={answerMap.get(q.id) === 'Vrai'}>Vrai</option>
-                  <option value="Faux" selected={answerMap.get(q.id) === 'Faux'}>Faux</option>
-                  <option value="Non mentionné" selected={answerMap.get(q.id) === 'Non mentionné'}>Non mentionné</option>
-                </select>
+                <>
+                  <select name={`q_${q.id}`}>
+                    <option value="">Select...</option>
+                    <option value="Vrai" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Vrai'}>Vrai</option>
+                    <option value="Faux" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Faux'}>Faux</option>
+                    <option value="Non mentionné" selected={splitTfAnswer(answerMap.get(q.id)).choice === 'Non mentionné'}>Non mentionné</option>
+                  </select>
+                  {justificationRequired.has(q.id) && (
+                    <textarea
+                      name={`q_${q.id}_justification`}
+                      placeholder="Justifiez votre réponse en vos propres mots (obligatoire)."
+                    >{splitTfAnswer(answerMap.get(q.id)).justification}</textarea>
+                  )}
+                </>
               ) : (
                 <textarea name={`q_${q.id}`}>{answerMap.get(q.id) || ''}</textarea>
               )}
@@ -112,20 +131,24 @@ async function saveReadingAnswers(
   body: Record<string, unknown>
 ): Promise<void> {
   for (const q of content.reading.questions as any[]) {
-    const val = body[`q_${q.id}`];
-    if (typeof val === 'string' && val.trim()) {
-      const [existing] = await db
-        .select()
-        .from(answers)
-        .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, q.id)));
+    const rawVal = body[`q_${q.id}`];
+    const justification = body[`q_${q.id}_justification`];
+    const val = q.type === 'tf' && typeof rawVal === 'string' && typeof justification === 'string' && justification.trim()
+      ? `${rawVal || '(no choice selected)'}\nJustification: ${justification.trim()}`
+      : rawVal;
+    if (typeof val !== 'string') continue;
 
-      if (existing) {
-        // Clear any prior mark when the answer text changes, so a resubmit
-        // re-marks it instead of resuming with a stale score.
+    const [existing] = await db
+      .select()
+      .from(answers)
+      .where(and(eq(answers.attemptId, attemptId), eq(answers.questionId, q.id)));
+
+    if (existing) {
+      if ((existing.userAnswer || '') !== val) {
         await db.update(answers).set({ userAnswer: val, aiScore: null, aiFeedback: null }).where(eq(answers.id, existing.id));
-      } else {
-        await db.insert(answers).values({ attemptId, questionId: q.id, userAnswer: val });
       }
+    } else if (val.trim()) {
+      await db.insert(answers).values({ attemptId, questionId: q.id, userAnswer: val });
     }
   }
 }
@@ -142,7 +165,9 @@ reading.post('/exams/:id/reading/save', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CE') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
   if (!exam) return c.notFound();
@@ -160,7 +185,9 @@ reading.post('/exams/:id/reading/submit', authMiddleware(), async (c) => {
 
   const db = getDb(c.env.DB);
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!attempt || attempt.userId !== user.id) return c.notFound();
+  if (!attempt || attempt.userId !== user.id || attempt.examId !== examId || attempt.section !== 'CE') return c.notFound();
+  if (attempt.status === 'completed') return c.redirect(`/review/${attemptId}`);
+  if (attempt.status === 'pending_marking' || attempt.status === 'marking') return c.redirect(`/marking/${attemptId}`);
 
   const [exam] = await db.select().from(exams).where(eq(exams.id, examId));
   if (!exam) return c.notFound();
@@ -176,7 +203,7 @@ reading.post('/exams/:id/reading/submit', authMiddleware(), async (c) => {
 
   await db
     .update(attempts)
-    .set({ status: 'pending_marking', submittedAt: new Date() })
+    .set({ status: 'pending_marking', submittedAt: new Date(), totalScore: null, scores: {}, aiFeedback: {} })
     .where(eq(attempts.id, attemptId));
   return c.redirect(`/marking/${attemptId}`);
 });
