@@ -11,7 +11,7 @@ landing.get('/', (c) => {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>DALF C1 Practice with AI Feedback | The DALF Dojo</title>
-        <meta name="description" content="Practise DALF C1 with original exam-style mocks, criterion-based AI feedback and a transparent readiness index—not an unvalidated pass probability." />
+        <meta name="description" content="Practise DALF C1 with eight original exam-style mocks, criterion-based AI feedback and a transparent practice-readiness index." />
         <link rel="canonical" href="https://thedalfdojo.com/" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="The DALF Dojo" />
@@ -46,7 +46,7 @@ landing.get('/', (c) => {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" />
         <link rel="icon" type="image/png" href="/logo.png" />
-        <link rel="stylesheet" href="/static/landing.css?v=7" />
+        <link rel="stylesheet" href="/static/landing.css?v=8" />
       </head>
       <body class="landing-page">
 
@@ -87,7 +87,7 @@ landing.get('/', (c) => {
             </h1>
 
             <p class="hero-subtitle">
-              Original exam-style mock papers for listening, reading and writing — plus optional transcript-based oral rehearsal. Get criterion-based feedback and track a transparent practice-readiness index, not a predicted pass probability.
+              Original exam-style mock papers for listening, reading and writing — plus optional transcript-based oral rehearsal. Get criterion-based feedback, spot the patterns costing you marks and track your readiness across every attempt.
             </p>
 
             <div class="hero-form-card">
@@ -150,20 +150,40 @@ landing.get('/', (c) => {
 
         {/* === CREDIBILITY === */}
         <section class="credibility-section">
-          <div class="section-inner">
-            <div class="credibility-row reveal">
-              <p class="credibility-text">Independent practice informed by <a href="https://www.france-education-international.fr/article/dalf-c1" target="_blank" rel="noopener noreferrer">France Éducation international’s published format and criteria</a>. Not affiliated with or endorsed by FEI.</p>
+          <div class="section-inner credibility-layout reveal">
+            <div>
+              <p class="proof-kicker">Built for deliberate DALF C1 practice</p>
+              <h2 class="proof-heading">Eight full mocks. Every task built around the exam criteria.</h2>
+            </div>
+            <div class="credibility-copy">
+              <p>Practise the complete exam arc: understand demanding French, build an objective synthèse, defend an argument and rehearse your oral answers. Each paper follows <a class="credibility-source-link" href="https://www.france-education-international.fr/article/dalf-c1" target="_blank" rel="noopener noreferrer">France Éducation international’s published format and criteria ↗</a>.</p>
+              <small class="proof-independence">Independent practice materials. Not affiliated with or endorsed by FEI.</small>
             </div>
           </div>
         </section>
 
-        {/* === SOCIAL PROOF === */}
+        {/* === PRACTICE LOOP === */}
         <section class="social-proof-section">
-          <div class="section-inner">
-            <div class="social-proof-content reveal">
-              <p class="social-proof-headline">Transparent scores, with their limitations explained</p>
-              <p class="social-proof-sub">See exactly how marking works, what the readiness formula measures, and why it is not a pass probability.</p>
-              <p><a href="/methodology" style="color:inherit; font-weight:600;">Read the marking and readiness methodology →</a></p>
+          <div class="section-inner proof-layout reveal">
+            <div class="proof-intro">
+              <p class="proof-kicker">From score to next step</p>
+              <h2 class="proof-heading">Don’t just measure your French. Improve it.</h2>
+              <p>See exactly where marks were lost, review the French behind the mistake, then retest that weakness in your next paper. Your dashboard turns completed attempts into a focused preparation plan.</p>
+              <a class="proof-method-link" href="/methodology">Inspect the marking system →</a>
+            </div>
+            <div class="proof-ledger" aria-label="How the practice loop works">
+              <div class="proof-ledger-row">
+                <span class="proof-step-index">01</span>
+                <div><strong>Diagnose</strong><p>Timed listening, reading and writing mocks, plus optional oral rehearsal.</p></div>
+              </div>
+              <div class="proof-ledger-row">
+                <span class="proof-step-index">02</span>
+                <div><strong>Understand the gap</strong><p>Criterion-level feedback, corrected answers and recurring error patterns.</p></div>
+              </div>
+              <div class="proof-ledger-row">
+                <span class="proof-step-index">03</span>
+                <div><strong>Retest and measure</strong><p>Up to six recent attempts per core section feed your practice-readiness index.</p></div>
+              </div>
             </div>
           </div>
         </section>
