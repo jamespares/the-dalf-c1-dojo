@@ -3,12 +3,33 @@ import { logout } from '../auth';
 
 const auth = new Hono<{ Bindings: CloudflareBindings }>();
 
-const AuthLayout = ({ children, title }: { children: any; title: string }) => (
+type AuthLayoutProps = {
+  children: any;
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  noindex?: boolean;
+};
+
+const AuthLayout = ({ children, title, description, canonicalPath, noindex = false }: AuthLayoutProps) => {
+  const fullTitle = `${title} — The DALF Dojo`;
+  const canonicalUrl = canonicalPath ? `https://thedalfdojo.com${canonicalPath}` : null;
+
+  return (
   <html lang="en">
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      <title>{title} - DALF C1 Practice</title>
+      <title>{fullTitle}</title>
+      <meta name="description" content={description} />
+      {noindex && <meta name="robots" content="noindex,follow" />}
+      {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+      {canonicalUrl && <meta property="og:type" content="website" />}
+      {canonicalUrl && <meta property="og:site_name" content="The DALF Dojo" />}
+      {canonicalUrl && <meta property="og:title" content={fullTitle} />}
+      {canonicalUrl && <meta property="og:description" content={description} />}
+      {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+      {canonicalUrl && <meta property="og:image" content="https://thedalfdojo.com/logo.png" />}
       <link rel="icon" type="image/png" href="/logo.png" />
       <link rel="stylesheet" href="/static/style.css" />
     </head>
@@ -18,7 +39,8 @@ const AuthLayout = ({ children, title }: { children: any; title: string }) => (
       </div>
     </body>
   </html>
-);
+  );
+};
 
 const BuiltByFooter = () => (
   <div class="auth-below">
@@ -28,7 +50,11 @@ const BuiltByFooter = () => (
 
 auth.get('/login', (c) => {
   return c.html(
-    <AuthLayout title="Login">
+    <AuthLayout
+      title="Login"
+      description="Sign in to review your DALF C1 mock attempts, criterion-based feedback and practice-readiness index."
+      canonicalPath="/login"
+    >
       <div class="auth-card">
         <a href="/" class="auth-back">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -99,7 +125,12 @@ auth.get('/login', (c) => {
 
 auth.get('/forgot-password', (c) => {
   return c.html(
-    <AuthLayout title="Forgot Password">
+    <AuthLayout
+      title="Forgot Password"
+      description="Request a secure password-reset link for your DALF Dojo account."
+      noindex
+      canonicalPath="/forgot-password"
+    >
       <div class="auth-card">
         <a href="/login" class="auth-back">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -169,7 +200,12 @@ auth.get('/reset-password', (c) => {
   const token = c.req.query('token') || '';
 
   return c.html(
-    <AuthLayout title="Reset Password">
+    <AuthLayout
+      title="Reset Password"
+      description="Choose a new password for your DALF Dojo account."
+      noindex
+      canonicalPath="/reset-password"
+    >
       <div class="auth-card">
         <a href="/login" class="auth-back">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
@@ -257,7 +293,11 @@ auth.get('/reset-password', (c) => {
 
 auth.get('/register', (c) => {
   return c.html(
-    <AuthLayout title="Register">
+    <AuthLayout
+      title="Create a Free Beta Account"
+      description="Create a free beta account for original DALF C1 mock papers, AI feedback and transparent practice-readiness tracking."
+      canonicalPath="/register"
+    >
       <div class="auth-card">
         <a href="/" class="auth-back">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
