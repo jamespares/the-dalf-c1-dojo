@@ -49,6 +49,8 @@ const BuiltByFooter = () => (
 );
 
 auth.get('/login', (c) => {
+  const legacyVerificationRequired = c.req.query('reason') === 'legacy-verification';
+
   return c.html(
     <AuthLayout
       title="Login"
@@ -63,6 +65,13 @@ auth.get('/login', (c) => {
         <h1 class="auth-title">Welcome Back</h1>
         <p class="auth-subtitle">Sign in to your account</p>
 
+        {legacyVerificationRequired && (
+          <div class="alert alert-warning" role="alert" style="margin-bottom:1rem;">
+            Your password worked. This older account needs a one-time email verification before it can be opened.
+            Enter your email below, then choose <strong>Send verification link</strong>.
+          </div>
+        )}
+
         <form id="login-form" class="auth-form">
           <div class="auth-field">
             <label class="auth-label">Email</label>
@@ -76,7 +85,11 @@ auth.get('/login', (c) => {
             <input type="password" id="password" class="auth-input" placeholder="••••••••" required />
           </div>
           <div id="error-box" class="hidden alert alert-danger"></div>
+          <div id="success-box" class="hidden alert alert-success"></div>
           <button type="submit" id="submit-btn" class="auth-btn">Sign In</button>
+          {legacyVerificationRequired && (
+            <button type="button" id="verify-btn" class="auth-btn" style="margin-top:0.75rem;">Send verification link</button>
+          )}
         </form>
 
         <hr class="auth-divider" />
@@ -96,28 +109,78 @@ auth.get('/login', (c) => {
         const emailInput = document.getElementById('email');
         const passwordInput = document.getElementById('password');
         const submitBtn = document.getElementById('submit-btn');
+        const verifyBtn = document.getElementById('verify-btn');
         const errorBox = document.getElementById('error-box');
+        const successBox = document.getElementById('success-box');
 
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           errorBox.classList.add('hidden');
+          successBox.classList.add('hidden');
           submitBtn.disabled = true;
           submitBtn.textContent = 'Signing in...';
 
-          const { data, error } = await client.signIn.email({
-            email: emailInput.value,
-            password: passwordInput.value,
-          });
+          try {
+            const { data, error } = await client.signIn.email({
+              email: emailInput.value,
+              password: passwordInput.value,
+            });
 
-          if (error) {
-            errorBox.textContent = error.message || 'Invalid credentials';
+            if (error) {
+              errorBox.textContent = error.message || 'Invalid credentials';
+              errorBox.classList.remove('hidden');
+              submitBtn.disabled = false;
+              submitBtn.textContent = 'Sign In';
+            } else {
+              window.location.href = '/dashboard';
+            }
+          } catch (err) {
+            errorBox.textContent = 'Could not reach the sign-in service. Check your connection and try again.';
             errorBox.classList.remove('hidden');
             submitBtn.disabled = false;
             submitBtn.textContent = 'Sign In';
-          } else {
-            window.location.href = '/dashboard';
           }
         });
+
+        if (verifyBtn) {
+          verifyBtn.addEventListener('click', async () => {
+            errorBox.classList.add('hidden');
+            successBox.classList.add('hidden');
+
+            if (!emailInput.value || !emailInput.validity.valid) {
+              errorBox.textContent = 'Enter the email address for this account first.';
+              errorBox.classList.remove('hidden');
+              emailInput.focus();
+              return;
+            }
+
+            verifyBtn.disabled = true;
+            verifyBtn.textContent = 'Sending...';
+
+            try {
+              const { error } = await client.sendVerificationEmail({
+                email: emailInput.value,
+                callbackURL: '/dashboard',
+              });
+
+              if (error) {
+                errorBox.textContent = error.message || 'Could not send the verification email. Please try again.';
+                errorBox.classList.remove('hidden');
+                verifyBtn.disabled = false;
+                verifyBtn.textContent = 'Send verification link';
+              } else {
+                successBox.textContent = 'If this account needs verification, a link is on its way. Open it to continue to your dashboard.';
+                successBox.classList.remove('hidden');
+                verifyBtn.textContent = 'Sent';
+              }
+            } catch (err) {
+              errorBox.textContent = 'Could not reach the email service. Check your connection and try again.';
+              errorBox.classList.remove('hidden');
+              verifyBtn.disabled = false;
+              verifyBtn.textContent = 'Send verification link';
+            }
+          });
+        }
       `}} />
     </AuthLayout>
   );
@@ -337,8 +400,8 @@ auth.get('/register', (c) => {
         const client = createAuthClient({ baseURL: window.location.origin });
 
         const form = document.getElementById('register-form');
-        const nameInput = document.getElementById('name');
         const emailInput = document.getElementById('email');
+        const nameInput = document.getElementById('name');
         const passwordInput = document.getElementById('password');
         const submitBtn = document.getElementById('submit-btn');
         const errorBox = document.getElementById('error-box');

@@ -55,6 +55,30 @@ export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BE
         }
       },
     },
+    emailVerification: {
+      expiresIn: 3600,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        if (!env.SEND_EMAIL) {
+          console.error('[sendVerificationEmail] SEND_EMAIL binding is missing. Cannot send verification email.');
+          throw new Error('Email service is not configured.');
+        }
+
+        try {
+          const result = await env.SEND_EMAIL.send({
+            from: { name: 'The DALF Dojo', email: 'noreply@thedalfdojo.com' },
+            to: user.email,
+            subject: 'Verify your email for The DALF Dojo',
+            text: `Click the following link to verify your email and continue to your account: ${url}`,
+            html: `<p>Click <a href="${url}">here</a> to verify your email and continue to your account.</p>`,
+          });
+          console.log('[sendVerificationEmail] Email accepted by Cloudflare. Message ID:', result.messageId);
+        } catch (e: any) {
+          console.error('[sendVerificationEmail] Failed to send verification email:', e?.message || e);
+          throw new Error('Failed to send verification email. Please try again.');
+        }
+      },
+    },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
@@ -84,6 +108,7 @@ export async function getCurrentUser(c: Context): Promise<AppUser | null> {
       // identities to an unverified email-only registration; modern bridge rows
       // (empty hash) and verified legacy users remain backwards compatible.
       if (!legacyUser.passwordHash || session.user.emailVerified) return legacyUser;
+      c.set('authFailure', 'legacy_verification_required');
       console.error('[getCurrentUser] blocked unverified legacy identity claim');
       return null;
     }
@@ -114,7 +139,8 @@ export function authMiddleware() {
   return async (c: Context, next: () => Promise<void>) => {
     const user = await getCurrentUser(c);
     if (!user) {
-      return c.redirect('/login');
+      const reason = c.get('authFailure') === 'legacy_verification_required' ? '?reason=legacy-verification' : '';
+      return c.redirect(`/login${reason}`);
     }
     c.set('user', user);
     await next();
@@ -129,7 +155,10 @@ export function isAdmin(user: { email: string }, env: unknown): boolean {
 export function adminMiddleware() {
   return async (c: Context, next: () => Promise<void>) => {
     const user = await getCurrentUser(c);
-    if (!user) return c.redirect('/login');
+    if (!user) {
+      const reason = c.get('authFailure') === 'legacy_verification_required' ? '?reason=legacy-verification' : '';
+      return c.redirect(`/login${reason}`);
+    }
 
     if (!isAdmin(user, c.env)) {
       return c.text('Forbidden', 403);
@@ -144,5 +173,6 @@ export function adminMiddleware() {
 declare module 'hono' {
   interface ContextVariableMap {
     user: AppUser;
+    authFailure: string;
   }
 }
