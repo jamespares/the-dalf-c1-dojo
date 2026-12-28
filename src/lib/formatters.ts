@@ -20,6 +20,16 @@ export function formatSection(code: string) {
   return SECTION_MAP[code] || code;
 }
 
+/**
+ * Oral attempts completed before the text-only rehearsal rubric used five
+ * criteria (including phonologie) and were scored out of 25. New attempts use
+ * four transcript-observable criteria and are scored out of 20.
+ */
+export function getAttemptScoreMax(section: string, scores: unknown): 20 | 25 {
+  if (section !== 'PO') return 25;
+  return !!scores && typeof scores === 'object' && 'phonologie' in scores ? 25 : 20;
+}
+
 export function formatErrorType(type: string) {
   if (!type) return type;
   return type.charAt(0).toUpperCase() + type.slice(1);

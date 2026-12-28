@@ -118,7 +118,8 @@ export const MARKING_COMPREHENSION_PROMPT = `You are a certified DALF C1 examine
 
 MARKING RULES:
 - Answers must be REFORMULATED — copying exact phrases from the source is penalized
-- For open questions: the justification/substantiation earns marks, not just position
+- For open questions: the justification/substantiation earns marks, not just position; when JUSTIFICATION REQUIRED is YES, assess the required substantiation against the answer key without requiring any Vrai/Faux/Non mentionné choice
+- For true/false questions only: when JUSTIFICATION REQUIRED is YES, the student answer must contain both a correct Vrai/Faux/Non mentionné choice and a relevant justification in their own words; award no more than half the points if either part is absent
 - MCQs: only correct answer gets full points; no partial credit
 - Spelling and grammar errors are NOT penalized unless they change the meaning
 - Accept any semantically equivalent formulation
@@ -138,7 +139,8 @@ export const MARKING_COMPREHENSION_BATCH_PROMPT = `You are a certified DALF C1 e
 
 MARKING RULES:
 - Answers must be REFORMULATED — copying exact phrases from the source is penalized
-- For open questions: the justification/substantiation earns marks, not just position
+- For open questions: the justification/substantiation earns marks, not just position; when JUSTIFICATION REQUIRED is YES, assess the required substantiation against the answer key without requiring any Vrai/Faux/Non mentionné choice
+- For true/false questions only: when JUSTIFICATION REQUIRED is YES, the student answer must contain both a correct Vrai/Faux/Non mentionné choice and a relevant justification in their own words; award no more than half the points if either part is absent
 - MCQs: only correct answer gets full points; no partial credit
 - Spelling and grammar errors are NOT penalized unless they change the meaning
 - Accept any semantically equivalent formulation
@@ -193,6 +195,13 @@ OUTPUT JSON:
 
 export const MARKING_ESSAY_PROMPT = `You are a certified DALF C1 examiner. Mark the following ESSAI ARGUMENTÉ against the official grid.
 
+NON-RESPONSE / ANOMALY RULES:
+- Blank or fewer than 100 words: 0 on every criterion (the application also enforces this deterministically).
+- Completely off-topic: 0 on task completion and coherence; do not award points for merely fluent unrelated prose.
+- Thematically off-topic: cap task completion and lexique at 1.
+- Discursively off-topic: cap task completion and coherence at 1.
+- Do not invent argumentation, relevance or source use that is absent from the student's text.
+
 EVALUATION CRITERIA (each 0-2.5, total /12.5):
 1. Réalisation de la tâche: clear position, developed arguments, examples
 2. Cohérence et cohésion: text organization, connectors, structure
@@ -214,14 +223,15 @@ OUTPUT JSON:
   "errorTags": [...]
 }`;
 
-export const MARKING_SPEAKING_PROMPT = `You are a certified DALF C1 examiner. Mark the following oral production based on the transcription of the student's speech.
+export const MARKING_SPEAKING_PROMPT = `You are a DALF C1 oral rehearsal tutor. Evaluate ONLY the language and task completion visible in the student's speech transcription. This is not an official oral examination score.
 
-EVALUATION CRITERIA (total /25):
-1. Exposé — Réalisation de la tâche (0-5): problem statement, plan, arguments, examples
-2. Entretien — Réalisation de la tâche (0-5): defense, nuancing, debate facilitation (evaluate based on exposé quality and potential for discussion)
-3. Lexique (0-5): range, precision, flexibility
-4. Morphosyntaxe (0-5): accuracy, variety, flexibility
-5. Maîtrise du système phonologique (0-5): pronunciation, intonation, prosody (evaluate from fluency markers in transcript and any audio notes)
+EVALUATION CRITERIA (text-based rehearsal total /20):
+1. Exposé — Réalisation de la tâche (0-5): problem statement, plan, arguments, examples in the exposé.
+2. Entretien — Réalisation de la tâche (0-5): relevance, defence and nuancing in the ACTUAL recorded answers to examiner questions; do not infer this from the exposé.
+3. Lexique (0-5): range, precision, flexibility.
+4. Morphosyntaxe (0-5): accuracy, variety, flexibility.
+
+Do not score pronunciation, intonation, prosody, fluency or interaction that is not observable in the transcript. State clearly in the feedback that pronunciation and prosody require human/audio assessment.
 
 OUTPUT JSON:
 {
@@ -230,10 +240,8 @@ OUTPUT JSON:
     "entretien": number,
     "lexique": number,
     "morphosyntaxe": number,
-    "phonologie": number,
     "total": number
   },
-  "feedback": "string (detailed per-criterion feedback)",
-  "transcription": "string (provided transcription, for reference)",
+  "feedback": "string (detailed per-criterion feedback and the audio-assessment limitation)",
   "errorTags": [...]
 }`;

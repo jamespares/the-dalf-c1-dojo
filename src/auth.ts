@@ -38,7 +38,7 @@ export function createAuth(env: { DB: D1Database; BETTER_AUTH_SECRET: string; BE
           throw new Error('Email service is not configured.')
         }
 
-        console.log('[sendResetPassword] Attempting to send reset email to:', user.email, '| URL:', url)
+        console.log('[sendResetPassword] Attempting to send reset email')
 
         try {
           const result = await env.SEND_EMAIL.send({
@@ -79,7 +79,14 @@ export async function getCurrentUser(c: Context): Promise<AppUser | null> {
       .from(users)
       .where(sql`lower(${users.email}) = lower(${session.user.email})`)
       .limit(1);
-    if (legacyUser) return legacyUser;
+    if (legacyUser) {
+      // Pre-Better-Auth rows contain a legacy password hash. Never attach those
+      // identities to an unverified email-only registration; modern bridge rows
+      // (empty hash) and verified legacy users remain backwards compatible.
+      if (!legacyUser.passwordHash || session.user.emailVerified) return legacyUser;
+      console.error('[getCurrentUser] blocked unverified legacy identity claim');
+      return null;
+    }
 
     // Auto-create bridge user for new Better Auth accounts
     const [newUser] = await db.insert(users).values({

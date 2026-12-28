@@ -3,8 +3,20 @@ import { getDb } from '../db';
 import { exams } from '../db/schema';
 import { STATIC_PAPERS, staticPaperTitle, type StaticPaper } from './static-papers';
 
-/** Ensure curated free papers exist in D1 and keep audio/content in sync. */
-export async function ensureStaticPapers(db: ReturnType<typeof getDb>): Promise<void> {
+let staticPapersPromise: Promise<void> | null = null;
+
+/** Ensure curated free papers exist once per Worker isolate and avoid unchanged writes. */
+export function ensureStaticPapers(db: ReturnType<typeof getDb>): Promise<void> {
+  if (!staticPapersPromise) {
+    staticPapersPromise = seedStaticPapers(db).catch((err) => {
+      staticPapersPromise = null;
+      throw err;
+    });
+  }
+  return staticPapersPromise;
+}
+
+async function seedStaticPapers(db: ReturnType<typeof getDb>): Promise<void> {
   for (const paper of STATIC_PAPERS) {
     await upsertStaticPaper(db, paper);
   }
@@ -29,16 +41,25 @@ async function upsertStaticPaper(
     .limit(1);
 
   if (existing.length > 0) {
-    await db
-      .update(exams)
-      .set({
-        title,
-        theme: paper.theme,
-        generatedContent: paper.content as any,
-        audioKeys: paper.audioKeys as any,
-        status: 'active',
-      })
-      .where(eq(exams.id, existing[0].id));
+    const current = existing[0];
+    const changed =
+      current.title !== title ||
+      current.theme !== paper.theme ||
+      current.status !== 'active' ||
+      JSON.stringify(current.generatedContent) !== JSON.stringify(paper.content) ||
+      JSON.stringify(current.audioKeys) !== JSON.stringify(paper.audioKeys);
+    if (changed) {
+      await db
+        .update(exams)
+        .set({
+          title,
+          theme: paper.theme,
+          generatedContent: paper.content as any,
+          audioKeys: paper.audioKeys as any,
+          status: 'active',
+        })
+        .where(eq(exams.id, current.id));
+    }
     return;
   }
 

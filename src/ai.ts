@@ -17,6 +17,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Bound remote AI waits so a stalled provider cannot hold a marking request open indefinitely. */
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
 /** Run a chat completion via Cloudflare Workers AI (GLM-5.3 by default). */
 export async function chatCompletion(
   c: Context,
@@ -47,7 +60,11 @@ export async function chatCompletion(
   // GLM-5.3 cannot disable reasoning; use the lowest effort for faster, cheaper structured marking
   input.reasoning_effort = 'low';
 
-  const result = (await ai.run(model as any, input as any)) as any;
+  const result = (await withTimeout(
+    Promise.resolve(ai.run(model as any, input as any)),
+    opts?.timeoutMs ?? 60000,
+    'Workers AI chat completion'
+  )) as any;
 
   // Workers AI return shapes vary by model / gateway
   if (typeof result === 'string') return result;
@@ -143,7 +160,7 @@ export async function transcribeAudio(
   audioBuffer: ArrayBuffer,
   _filename: string,
   _contentType: string = 'audio/mpeg',
-  _opts?: { timeoutMs?: number }
+  opts?: { timeoutMs?: number }
 ): Promise<string> {
   const ai = c.env.AI as Ai | undefined;
   if (!ai) {
@@ -159,11 +176,17 @@ export async function transcribeAudio(
   }
   const audioBase64 = btoa(binary);
 
-  const result = (await ai.run(WHISPER_MODEL as any, {
-    audio: audioBase64,
-    task: 'transcribe',
-    language: 'fr',
-  } as any)) as any;
+  const result = (await withTimeout(
+    Promise.resolve(ai.run(WHISPER_MODEL as any, {
+      audio: audioBase64,
+      task: 'transcribe',
+      language: 'fr',
+      vad_filter: true,
+      condition_on_previous_text: false,
+    } as any)),
+    opts?.timeoutMs ?? 60000,
+    'Whisper transcription'
+  )) as any;
 
   if (typeof result === 'string') return result;
   if (result?.text) return String(result.text);
@@ -204,7 +227,7 @@ export interface AiInsightsPayload {
   completedAttempts: number;
   sectionAverages: { section: string; average: number | null; count: number }[];
   errorBreakdown: { type: string; count: number }[];
-  recentAttempts: { section: string; score: number | null; status: string; date: string }[];
+  recentAttempts: { section: string; score: number | null; scoreMax: 20 | 25; status: string; date: string }[];
 }
 
 const INSIGHTS_SYSTEM_PROMPT = `You are an expert DALF C1 French exam tutor and data analyst. You have been given a student's exam performance data. Your job is to analyse their progress and provide a concise, encouraging, and actionable summary.
@@ -224,7 +247,7 @@ You MUST respond with ONLY a valid JSON object. Do not include markdown formatti
 Rules:
 - summary: Be encouraging but honest. Mention overall trajectory.
 - focusAreas: Ranked list of 1-3 weakest areas based on error frequency and low scores. Use capitalised names like "Grammar", "Vocabulary", "Structure", "Register", "Pronunciation".
-- trends: One entry per section the student has attempted. Direction must be exactly "improving", "declining", or "stable".
+- trends: One entry per section the student has attempted. Direction must be exactly "improving", "declining", or "stable". Use each attempt's scoreMax when comparing results; the historical /25 and current /20 oral rubrics are not interchangeable.
 - recommendations: 3 specific, actionable next steps tailored to their weakest areas.
 - strengths: 1-2 things they are doing well to keep them motivated.
 - All text should be in English.`;
@@ -239,7 +262,7 @@ export async function generateAiInsights(
       { role: 'system', content: INSIGHTS_SYSTEM_PROMPT },
       { role: 'user', content: JSON.stringify(payload) },
     ],
-    { jsonMode: true, timeoutMs: 30000, temperature: 0.3 }
+    { model: c.env.INSIGHTS_MODEL || MARKING_MODEL, jsonMode: true, timeoutMs: 30000, temperature: 0.3 }
   );
 
   const jsonString = extractJson(raw);
